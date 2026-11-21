@@ -86,3 +86,42 @@ class OnChainZKReceipt(models.Model):
     block_number = models.PositiveIntegerField()
     network_name = models.CharField(max_length=32, default="Foundry-Anvil-Local")
     is_verified_on_chain = models.BooleanField(default=True)
+
+
+class SolarTelemetryReading(models.Model):
+    """Track 07 inverter, battery and irrigation-pump telemetry at a timestamp."""
+    node = models.ForeignKey(ResourceNodePlot, on_delete=models.CASCADE, related_name="solar_readings")
+    timestamp = models.DateTimeField(db_index=True)
+    generation_kwh = models.FloatField()
+    battery_soc_pct = models.FloatField()
+    pump_load_kw = models.FloatField()
+    irradiance_wm2 = models.FloatField()
+    voltage_v = models.FloatField(default=220.0)
+    feeder_load_pct = models.FloatField(default=0.0)
+    # Optional ground-truth label, used only for supervised evaluation/benchmarking.
+    is_known_anomaly = models.BooleanField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["node", "-timestamp"])]
+        ordering = ["timestamp"]
+
+    def __str__(self):
+        return f"{self.node.node_code} @ {self.timestamp.isoformat()}"
+
+
+class SolarMLAnalysisEvent(models.Model):
+    """Persist the last Track 07 anomaly/forecast analysis for a resource node."""
+    node = models.ForeignKey(ResourceNodePlot, on_delete=models.CASCADE, related_name="solar_ml_events")
+    analyzed_at = models.DateTimeField(auto_now_add=True)
+    is_anomaly = models.BooleanField(default=False)
+    severity = models.CharField(max_length=16, default="NONE")
+    anomaly_type = models.CharField(max_length=160, blank=True)
+    isolation_forest_score = models.FloatField(default=0.0)
+    rolling_z_score = models.FloatField(default=0.0)
+    voltage_out_of_range = models.BooleanField(default=False)
+    evening_feeder_overload = models.BooleanField(default=False)
+    forecast_json = models.JSONField(default=list, blank=True)
+    evaluation_json = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-analyzed_at"]

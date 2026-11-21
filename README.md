@@ -205,3 +205,18 @@ Your archive must include:
 3. A 5–10 minute end-to-end demonstration video (`.mp4`).
 
 **Author & Coordinator:** Chaouki Bayoudhi — Higher Institute of Management of Tunis (ISG Tunis), University of Tunis.
+
+---
+
+## Track 07 — SolarSouk-STEG (Personne 3 / S2 ML delivery)
+
+The Track 07 implementation for Personne 3 is documented in [`PERSONNE3_ML_GUIDE.md`](PERSONNE3_ML_GUIDE.md). It adds SolarSouk-specific Isolation Forest + rolling Z-score anomaly detection, Random Forest generation/pump-load forecasting, Precision/Recall/F1 evaluation, Django ORM persistence, two ML-backed skills, and the `SolarGridMCP` FastMCP server.
+
+Quick verification from the repository root:
+
+```bash
+python -m pip install -r requirements.txt
+python -m backend.tunisovereign_core.solar_ml_evaluation
+python -m pytest -q
+python -m mcp_server.solarsouk_mcp
+```
