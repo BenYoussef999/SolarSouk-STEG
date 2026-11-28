@@ -12,10 +12,12 @@ def record_execution(final_state: dict, trigger_source: str = "cli"):
     """Creates ONE AgentLoopExecution from the final graph state, plus the
     OnChainZKReceipt when the agent anchored a settlement."""
     _setup_django()
-    from backend.tunisovereign_core.models import AgentLoopExecution, OnChainZKReceipt
+    from backend.tunisovereign_core.models import AgentLoopExecution, OnChainZKReceipt, ResourceNodePlot
 
     trace = final_state.get("skills_trace", [])
+    node = ResourceNodePlot.objects.filter(node_code=final_state.get("node_code")).first()
     execution = AgentLoopExecution.objects.create(
+        node=node,
         thread_id=final_state["thread_id"],
         trigger_source=trigger_source,
         darja_transcript=final_state.get("darja_input", ""),

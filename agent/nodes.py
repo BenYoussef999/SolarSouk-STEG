@@ -1,12 +1,28 @@
-"""Noeuds du graphe LangGraph. Chaque noeud : lit l'etat, retourne UNIQUEMENT les champs modifies."""
-from agent.skills.darja_parser import DarjaDialectParserSkill
-from agent.skills.tunisovereign_skills import TelemetryAnomalySkill
+"""LangGraph nodes for Track 07 (SolarSouk-STEG). Each node reads the state and returns ONLY the
+fields it changes.
+
+Flow:  intake -> anomaly_check -> forecast -> mcp_policy -> pump_optimizer -> policy_gate
+         policy_gate -> zk_prover -> settlement          (compliant)
+         policy_gate -> replan -> policy_gate            (claim too high: self-correction loop)
+         policy_gate -> alert_auditor                    (unfixable, or loop exhausted)
+         policy_gate -> no_settlement                    (no generation in the window)
+"""
 from agent.settlement import settle_on_chain
+from agent.skills.darja_parser import DarjaDialectParserSkill
+from agent.skills.zk_green_energy import ZKGreenEnergyOriginProverSkill
 from agent.state import AgentState
-from mcp_server.tunisovereign_mcp import calculate_evapotranspiration_budget
+from mcp_server.solarsouk_mcp import (
+    analyze_solar_telemetry,
+    forecast_and_optimize_pumps,
+    get_net_metering_policy,
+    optimize_pump_schedule,
+)
 
 MAX_RETRIES = 3
-REDUCTION_FACTOR = 0.8  # chaque re-plan reduit la demande de 20 %
+REDUCTION_FACTOR = 0.8        # every re-plan lowers the claim by 20 %
+FORECAST_HORIZON_STEPS = 96   # 16 h of 10-minute steps
+MIN_READINGS = 20
+BLACKOUT_HOURS = range(17, 23)  # local evening feeder peak (17:00-22:59)
 
 
 def _trace(state: AgentState, entry: str) -> list:
@@ -14,89 +30,126 @@ def _trace(state: AgentState, entry: str) -> list:
 
 
 def intake_node(state: AgentState) -> dict:
-    """Darija -> intention structuree (Groq, ou regles de secours si pas de cle)."""
-    skill = DarjaDialectParserSkill()
-    intent = skill.run({"text": state["darja_input"]})
-    return {
-        "parsed_intent": intent,
-        "requested_units": intent["requested_units"],
-        "confidence": intent["confidence"],
-        "retries": 0,
-        "skills_trace": _trace(state, skill.name),
-    }
-def mcp_context_node(state: AgentState) -> dict:
-    """Appel de l'outil FastMCP : budget ET + quota officiel du gouvernorat."""
-    res = calculate_evapotranspiration_budget(
-        governorate=state["parsed_intent"]["governorate"],
-        current_moisture_pct=state["moisture_pct"],
-        ambient_temp_c=state["temp_c"],
-        requested_units=state["requested_units"],
-    )
-    return {
-        "mcp_allocation": res,
-        "max_quota": res["max_daily_quota"],
-        "skills_trace": _trace(state, "FastMCP::calculate_evapotranspiration_budget"),
-    }
+    readings = state.get("readings") or []
+    if len(readings) < MIN_READINGS:
+        raise ValueError(f"At least {MIN_READINGS} readings are required, got {len(readings)}")
+    governorate = state.get("governorate") or "Tozeur"
+    update = {"governorate": governorate, "retries": 0, "parsed_intent": {}, "confidence": 0.9}
+    trace = list(state.get("skills_trace", []))
 
+    text = (state.get("darja_input") or "").strip()
+    if text:
+        skill = DarjaDialectParserSkill()
+        intent = skill.run({"text": text, "default_governorate": governorate})
+        update["parsed_intent"] = intent
+        update["confidence"] = intent["confidence"]
+        trace.append(skill.name)
 
-def ml_verification_node(state: AgentState) -> dict:
-    """Verification ML de la telemetrie (anomalie)."""
-    skill = TelemetryAnomalySkill()
-    report = skill.execute(state["moisture_pct"], state["temp_c"], state["flow_l_min"])
-    return {"anomaly_report": report, "skills_trace": _trace(state, skill.skill_name)}
-
-
-def policy_gate_node(state: AgentState) -> dict:
-    """Code deterministe (PAS de LLM). Compare la DEMANDE BRUTE au quota.
-    On ne compare pas l'approved du MCP : il est deja plafonne par min(...)."""
-    within = state["requested_units"] <= state["max_quota"]
-    update = {"within_quota": within}
-    if within:
-        update["approved_units"] = min(state["requested_units"],
-                                       state["mcp_allocation"]["approved_units"])
+    generated = round(sum(float(r["generation_kwh"]) for r in readings), 2)
+    claimed = state.get("claimed_green_kwh")
+    update["generated_kwh"] = generated
+    update["claimed_green_kwh"] = round(float(claimed), 2) if claimed is not None else generated
+    update["skills_trace"] = trace
     return update
 
 
+def anomaly_node(state: AgentState) -> dict:
+    report = analyze_solar_telemetry(state["node_code"], state["readings"])
+    return {"anomaly_report": report, "skills_trace": _trace(state, "FastMCP::analyze_solar_telemetry")}
+
+
+def forecast_node(state: AgentState) -> dict:
+    result = forecast_and_optimize_pumps(state["node_code"], state["readings"], FORECAST_HORIZON_STEPS)
+    return {"forecast": {"horizon_steps": result["horizon_steps"], "forecasts": result["forecasts"]},
+            "skills_trace": _trace(state, "FastMCP::forecast_and_optimize_pumps")}
+
+
+def mcp_policy_node(state: AgentState) -> dict:
+    policy = get_net_metering_policy(state["governorate"])
+    return {"policy": policy, "skills_trace": _trace(state, "FastMCP::resource:net-metering-policy")}
+
+
+def pump_optimizer_node(state: AgentState) -> dict:
+    schedule = optimize_pump_schedule(state["node_code"], state["forecast"]["forecasts"])
+    return {"pump_schedule": schedule, "skills_trace": _trace(state, "FastMCP::optimize_pump_schedule")}
+
+
+def policy_gate_node(state: AgentState) -> dict:
+    """Deterministic code (NO LLM). Verifies independently of the upstream skills."""
+    violations = []
+    claimed, generated = state["claimed_green_kwh"], state["generated_kwh"]
+    if generated <= 0:
+        return {"policy_violations": [], "within_policy": False, "policy_fixable": False,
+                "nothing_to_settle": True}
+    if claimed > generated:
+        violations.append("CLAIM_EXCEEDS_GENERATION")
+    if state["anomaly_report"].get("voltage_out_of_range"):
+        violations.append("VOLTAGE_OUT_OF_BAND_DATA_UNRELIABLE")
+    for slot in state["pump_schedule"]["schedule"]:
+        if int(slot["hour_start"][11:13]) in BLACKOUT_HOURS:
+            violations.append("PUMP_SCHEDULED_IN_EVENING_BLACKOUT")
+            break
+    fixable = all(v == "CLAIM_EXCEEDS_GENERATION" for v in violations)
+    return {"policy_violations": violations, "within_policy": not violations,
+            "policy_fixable": fixable, "nothing_to_settle": False}
+
+
 def replan_node(state: AgentState) -> dict:
-    """Boucle d'auto-correction : reduit la demande et compte l'essai."""
-    return {
-        "requested_units": round(state["requested_units"] * REDUCTION_FACTOR, 2),
-        "retries": state.get("retries", 0) + 1,
-    }
+    """Self-correction: lower the claim by 20 % and count the attempt."""
+    return {"claimed_green_kwh": round(state["claimed_green_kwh"] * REDUCTION_FACTOR, 2),
+            "retries": state.get("retries", 0) + 1}
 
 
 def alert_auditor_node(state: AgentState) -> dict:
-    """Apres MAX_RETRIES echecs : on n'ancre rien, on alerte l'auditeur."""
     return {
-        "auditor_alert": True,
-        "approved_units": 0.0,
-        "confidence": 0.3,
+        "auditor_alert": True, "confidence": 0.3,
         "final_explanation": (
-            f"[Thread {state['thread_id']}] ALERTE AUDITEUR : demande toujours > quota "
-            f"({state['max_quota']}) apres {state['retries']} corrections. Aucun ancrage."
-        ),
+            f"[Thread {state['thread_id']}] AUDITOR ALERT for node {state['node_code']} "
+            f"({state['governorate']}): {', '.join(state['policy_violations'])} "
+            f"after {state.get('retries', 0)} correction(s). Nothing was anchored on-chain."),
     }
 
 
-def zk_settlement_node(state: AgentState) -> dict:
-    """Appelle settle_on_chain (stub maintenant, vrai code par M5) puis redige le resume."""
-    receipt = settle_on_chain(
-        node_id=state["node_code"],
-        reading=state["moisture_pct"],
-        allocated=state["approved_units"],
-        max_quota=state["max_quota"],
-        governorate=state["parsed_intent"]["governorate"],
-        thread_id=state["thread_id"],
-    )
+def no_settlement_node(state: AgentState) -> dict:
+    return {"final_explanation": (
+        f"[Thread {state['thread_id']}] Node {state['node_code']}: no green energy was generated in the "
+        "analysis window, so there is nothing to settle."), "confidence": 0.9}
+
+
+def zk_prover_node(state: AgentState) -> dict:
+    skill = ZKGreenEnergyOriginProverSkill()
+    proof = skill.run({"node_id": state["node_code"], "thread_id": state["thread_id"],
+                       "generated_kwh": state["generated_kwh"],
+                       "claimed_green_kwh": state["claimed_green_kwh"]})
+    if not proof["compliant"]:  # the gate guarantees this cannot happen; fail loudly if it ever does
+        raise RuntimeError("ZK prover refused a claim that the policy gate accepted")
+    return {"zk_proof": proof, "skills_trace": _trace(state, skill.name)}
+
+
+def settlement_node(state: AgentState) -> dict:
+    claimed, generated = state["claimed_green_kwh"], state["generated_kwh"]
+    receipt = settle_on_chain(node_id=state["node_code"], reading=generated, allocated=claimed,
+                              max_quota=generated, governorate=state["governorate"],
+                              thread_id=state["thread_id"])
+    if receipt["commitment_hash"] != state["zk_proof"]["commitment_hash"]:
+        raise RuntimeError("Settled commitment differs from the proven commitment")
+
+    policy = state["policy"]
+    carbon = round(claimed * policy["carbon_factor_kg_per_kwh"], 2)
+    value = round(claimed * policy["tariff_tnd_per_kwh"], 2)
+    receipt["public_inputs"] = {**receipt["public_inputs"], "claimed_green_kwh": claimed,
+                                "carbon_credit_kg": carbon, "net_metering_value_tnd": value,
+                                "valuation_source": policy["policy_source"]}
+    anomaly = state["anomaly_report"]
+    sched = state["pump_schedule"]
     explanation = (
-        f"[Thread {state['thread_id']}] {state['parsed_intent']['governorate']} "
-        f"(noeud {state['node_code']}) : anomalie {state['anomaly_report']['severity']}, "
-        f"{state['approved_units']} unites approuvees (quota {state['max_quota']}, "
-        f"{state.get('retries', 0)} correction(s)). "
-        f"Commitment {receipt['commitment_hash'][:18]}... Tx {receipt['tx_hash'][:18]}..."
-    )
-    return {
-        "zk_receipt": receipt,
-        "final_explanation": explanation,
-        "skills_trace": _trace(state, "settle_on_chain"),
-    }
+        f"[Thread {state['thread_id']}] {state['governorate']} node {state['node_code']}: "
+        f"anomaly {anomaly['severity']} ({anomaly['anomaly_type']}); pump windows "
+        f"{', '.join(sched['recommended_pump_windows']) or 'none'} "
+        f"(solar coverage {sched['solar_coverage_pct']}%, {sched['forecast_evening_pump_kwh_shifted']} kWh "
+        f"of evening pump load shifted); settled {claimed} of {generated} kWh generated "
+        f"({state.get('retries', 0)} correction(s)), {carbon} kg CO2e ({policy['policy_source']} factor). "
+        f"Commitment {receipt['commitment_hash'][:18]}... Tx {receipt['tx_hash'][:18]}...")
+    return {"zk_receipt": receipt, "final_explanation": explanation,
+            "skills_trace": _trace(state, "settle_on_chain"),
+            "confidence": 0.8 if anomaly["is_anomaly"] else 0.95}

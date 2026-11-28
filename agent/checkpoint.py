@@ -1,8 +1,7 @@
-"""Checkpointing PostgreSQL : sauvegarde l'etat du graphe apres CHAQUE noeud."""
+"""Agent checkpointing. PostgreSQL by default (state saved after EVERY node); an in-memory saver
+is available for local experiments and tests via AGENT_CHECKPOINTER=memory."""
 import os
 from contextlib import contextmanager
-
-from langgraph.checkpoint.postgres import PostgresSaver
 
 from agent.graph import build_graph
 
@@ -18,8 +17,19 @@ def get_db_uri() -> str:
 
 @contextmanager
 def postgres_agent():
-    """Donne un agent (graphe compile) branche sur PostgreSQL.
-    Usage :  with postgres_agent() as app:  app.invoke(...)"""
+    """with postgres_agent() as app:  app.invoke(...)   (creates the checkpoint tables if needed)"""
+    from langgraph.checkpoint.postgres import PostgresSaver
     with PostgresSaver.from_conn_string(get_db_uri()) as saver:
-        saver.setup()  # cree les tables de checkpoints si elles n'existent pas
+        saver.setup()
         yield build_graph(checkpointer=saver)
+
+
+@contextmanager
+def memory_agent():
+    from langgraph.checkpoint.memory import MemorySaver
+    yield build_graph(checkpointer=MemorySaver())
+
+
+def agent_context():
+    """Chooses the checkpointer from AGENT_CHECKPOINTER (postgres | memory)."""
+    return memory_agent() if os.getenv("AGENT_CHECKPOINTER", "postgres").lower() == "memory" else postgres_agent()
