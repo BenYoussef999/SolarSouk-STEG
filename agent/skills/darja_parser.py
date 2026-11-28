@@ -28,6 +28,8 @@ GOVERNORATES = {
     "Gafsa": ["gafsa", "gefsa", "قفصة"],
     "Kairouan": ["kairouan", "qairouan", "kairawan", "القيروان"],
     "Tozeur": ["tozeur", "touzeur", "توزر"],
+    "Kebili": ["kebili", "gebili", "kebeli", "قبلي"],
+    "Tataouine": ["tataouine", "tatawin", "تطاوين"],
     "Sfax": ["sfax", "صفاقس"],
     "Beja": ["beja", "باجة"],
 }
