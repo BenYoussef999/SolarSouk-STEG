@@ -30,3 +30,6 @@ broadcast/
 *.swp
 
 contracts/deployment.json
+
+# Generated at first use from protos/tunisovereign.proto (matches the installed grpcio-tools)
+grpc_service/_generated/
