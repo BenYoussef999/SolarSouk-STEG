@@ -30,9 +30,9 @@ requests = ">=2.32.3"
 pytest = ">=8.0"
 httpx = "*"
 mcp = "<2,>=1.9"
-psycopg = {extras = ["binary"], version = "*"}
 langgraph-checkpoint-postgres = "*"
-psycopg = {extras = ["pool", "binary"], version = "*"}
+psycopg = {extras = ["binary", "pool"], version = "*"}
+pytest-django = ">=4.8"
 
 [dev-packages]
 
