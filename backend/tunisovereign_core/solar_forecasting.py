@@ -2,6 +2,8 @@
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+
+from backend.tunisovereign_core.timeutil import to_local_naive
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
@@ -22,14 +24,14 @@ class SolarLoadForecaster:
             raise ValueError(f"Missing forecasting columns: {sorted(missing)}")
         data = df.copy()
         if "timestamp" in data:
-            ts = pd.to_datetime(data["timestamp"])
+            ts = to_local_naive(data["timestamp"])
         else:
             ts = pd.date_range("2026-01-01", periods=len(data), freq="10min")
         hour = ts.dt.hour + ts.dt.minute / 60.0
         data["hour_sin"] = np.sin(2 * np.pi * hour / 24.0)
         data["hour_cos"] = np.cos(2 * np.pi * hour / 24.0)
-        data["day_sin"] = np.sin(2 * np.pi * ts.dt.dayofyear / 365.25)
-        data["day_cos"] = np.cos(2 * np.pi * ts.dt.dayofyear / 365.25)
+        data["day_sin"] = np.sin(2 * np.pi * ts.dt.day_of_year / 365.25)
+        data["day_cos"] = np.cos(2 * np.pi * ts.dt.day_of_year / 365.25)
         for target in TARGETS:
             for lag in (1, 2, 3, self.lag_steps):
                 data[f"{target}_lag_{lag}"] = data[target].shift(lag)
@@ -63,7 +65,7 @@ class SolarLoadForecaster:
         data = history.copy()
         if len(data) < self.lag_steps + 1:
             raise ValueError(f"At least {self.lag_steps + 1} historical rows are required")
-        data["timestamp"] = pd.to_datetime(data["timestamp"])
+        data["timestamp"] = to_local_naive(data["timestamp"])  # forecast timestamps are Tunis local time
         result = []
         for _ in range(horizon_steps):
             future_ts = data["timestamp"].iloc[-1] + pd.Timedelta(minutes=step_minutes)
@@ -75,8 +77,8 @@ class SolarLoadForecaster:
                 "battery_soc_pct": float(data["battery_soc_pct"].iloc[-1]),
                 "hour_sin": float(np.sin(2 * np.pi * hour / 24.0)),
                 "hour_cos": float(np.cos(2 * np.pi * hour / 24.0)),
-                "day_sin": float(np.sin(2 * np.pi * future_ts.dayofyear / 365.25)),
-                "day_cos": float(np.cos(2 * np.pi * future_ts.dayofyear / 365.25)),
+                "day_sin": float(np.sin(2 * np.pi * future_ts.day_of_year / 365.25)),
+                "day_cos": float(np.cos(2 * np.pi * future_ts.day_of_year / 365.25)),
             }
             for target in TARGETS:
                 for lag in (1, 2, 3, self.lag_steps):

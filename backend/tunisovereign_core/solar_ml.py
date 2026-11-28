@@ -1,6 +1,8 @@
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+
+from backend.tunisovereign_core.timeutil import to_local_naive
 from sklearn.ensemble import IsolationForest
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -72,7 +74,7 @@ class SolarAnomalyDetector:
         out["z_score"] = out[[f"{c}_z_score" for c in FEATURES]].abs().max(axis=1)
         out["z_flag"] = np.logical_or.reduce([s.to_numpy() for s in z_flags])
 
-        hour = pd.to_datetime(out["timestamp"]).dt.hour if "timestamp" in out else pd.Series(np.zeros(len(out)))
+        hour = to_local_naive(out["timestamp"]).dt.hour if "timestamp" in out else pd.Series(np.zeros(len(out)))
         evening = (hour >= 17) & (hour <= 22)
         voltage_bad = (out["voltage_v"] < VOLTAGE_MIN) | (out["voltage_v"] > VOLTAGE_MAX)
         evening_overload = (out["feeder_load_pct"] > 92.0) & (out["irradiance_wm2"] < self.low_irradiance_wm2) & evening
