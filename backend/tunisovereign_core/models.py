@@ -67,6 +67,9 @@ class AnomalyAndForecastEvent(models.Model):
 
 
 class AgentLoopExecution(models.Model):
+    # Links an execution to the plot it concerned (needed for the nested GraphQL query).
+    node = models.ForeignKey(ResourceNodePlot, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="agent_executions")
     thread_id = models.CharField(max_length=64, db_index=True)
     trigger_source = models.CharField(max_length=64)
     darja_transcript = models.TextField(blank=True)
@@ -103,6 +106,8 @@ class SolarTelemetryReading(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["node", "-timestamp"])]
+        constraints = [models.UniqueConstraint(fields=["node", "timestamp"],
+                                               name="uniq_solar_reading_per_node_timestamp")]
         ordering = ["timestamp"]
 
     def __str__(self):
