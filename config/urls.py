@@ -1,30 +1,40 @@
 from django.contrib import admin
 from django.urls import include, path
+from django.views.decorators.csrf import csrf_exempt
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
-from strawberry.django.views import GraphQLView
 
 from backend.tunisovereign_core.api_rest import (
+    AgentLoopExecutionViewSet,
     AnomalyAndForecastEventViewSet,
     CooperativeUnitViewSet,
     OnChainZKReceiptViewSet,
+    RegisterView,
+    ResourceNodePlotViewSet,
+    SolarMLAnalysisEventViewSet,
+    SolarTelemetryReadingViewSet,
     SovereignTokenObtainPairView,
     TelemetryReadingViewSet,
     darja_intent_webhook,
 )
-from backend.tunisovereign_core.schema_graphql import schema
+from backend.tunisovereign_core.schema_graphql import AuthenticatedGraphQLView, schema
 
 router = DefaultRouter()
 router.register("cooperatives", CooperativeUnitViewSet, basename="cooperatives")
+router.register("nodes", ResourceNodePlotViewSet, basename="nodes")
 router.register("telemetry", TelemetryReadingViewSet, basename="telemetry")
+router.register("solar-telemetry", SolarTelemetryReadingViewSet, basename="solar-telemetry")
 router.register("anomalies", AnomalyAndForecastEventViewSet, basename="anomalies")
+router.register("solar-analyses", SolarMLAnalysisEventViewSet, basename="solar-analyses")
+router.register("agent-executions", AgentLoopExecutionViewSet, basename="agent-executions")
 router.register("zk-receipts", OnChainZKReceiptViewSet, basename="zk-receipts")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/auth/register/", RegisterView.as_view()),
     path("api/auth/login/", SovereignTokenObtainPairView.as_view()),
     path("api/auth/refresh/", TokenRefreshView.as_view()),
     path("api/v1/darja-intent/", darja_intent_webhook),
     path("api/v1/", include(router.urls)),
-    path("graphql/", GraphQLView.as_view(schema=schema)),
+    path("graphql/", csrf_exempt(AuthenticatedGraphQLView.as_view(schema=schema))),
 ]
