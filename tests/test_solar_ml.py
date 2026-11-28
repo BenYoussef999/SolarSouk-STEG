@@ -88,13 +88,17 @@ def test_forecast_skill_returns_pump_scheduling_recommendation():
     assert result["recommended_pump_windows"] == ["10:00-15:00"]
 
 
-def test_solarsouk_fastmcp_exposes_two_tools_and_operating_resource():
+def test_solarsouk_fastmcp_exposes_three_tools_and_two_resources():
     pytest.importorskip("mcp.server.fastmcp")
     from mcp_server import solarsouk_mcp as server
     tools = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
-    assert tools == {"analyze_solar_telemetry", "forecast_and_optimize_pumps"}
+    assert tools == {"analyze_solar_telemetry", "forecast_and_optimize_pumps", "optimize_pump_schedule"}
     resources = asyncio.run(server.mcp.list_resources())
     assert {str(r.uri) for r in resources} == {"solar://track07/operating-envelope"}
+    templates = asyncio.run(server.mcp.list_resource_templates())
+    assert {t.uriTemplate for t in templates} == {"solar://governorate/{governorate}/net-metering-policy"}
+    policy = server.get_net_metering_policy("tozeur")
+    assert policy["governorate"] == "Tozeur" and policy["carbon_factor_kg_per_kwh"] > 0
     envelope = server.get_solar_operating_envelope()
     assert envelope["voltage_min_v"] == pytest.approx(206.8)
     assert envelope["voltage_max_v"] == pytest.approx(233.2)
