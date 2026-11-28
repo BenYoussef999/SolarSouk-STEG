@@ -19,7 +19,7 @@ from agent.skills.base import BaseAgentSkill
 log = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 MAX_UNITS = 50_000.0
 
 GOVERNORATES = {

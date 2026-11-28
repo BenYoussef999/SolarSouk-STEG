@@ -31,6 +31,8 @@ pytest = ">=8.0"
 httpx = "*"
 mcp = "<2,>=1.9"
 psycopg = {extras = ["binary"], version = "*"}
+langgraph-checkpoint-postgres = "*"
+psycopg = {extras = ["pool", "binary"], version = "*"}
 
 [dev-packages]
 

@@ -5,6 +5,7 @@ Exposes:
 - GET/POST /api/v1/cooperatives/, /api/v1/telemetry/, /api/v1/anomalies/, /api/v1/zk-receipts/
 - POST /api/v1/darja-intent/ (Ingests Tunisian Darja voice transcript or text and triggers LangGraph loop)
 """
+import uuid
 from rest_framework import serializers, viewsets, permissions, status
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
@@ -20,7 +21,7 @@ from .models import (
     AgentLoopExecution,
     OnChainZKReceipt,
 )
-from agent.langgraph_agent import run_sovereign_agent_loop
+from agent.runner import run_agent
 
 
 # ============================================================================
@@ -145,8 +146,8 @@ def darja_intent_webhook(request):
     and returns the structured execution trace and on-chain receipt.
     """
     payload = request.data
-    state_out = run_sovereign_agent_loop({
-        "thread_id": payload.get("thread_id", "drf-darja-webhook-001"),
+    state = {
+        "thread_id": payload.get("thread_id") or f"api-{uuid.uuid4().hex[:8]}",
         "node_code": payload.get("node_code", "KAS-SBEITLA-PLOT-04"),
         "darja_input": payload.get(
             "darja_input",
@@ -155,11 +156,6 @@ def darja_intent_webhook(request):
         "moisture_pct": float(payload.get("moisture_pct", 28.4)),
         "temp_c": float(payload.get("temp_c", 37.2)),
         "flow_l_min": float(payload.get("flow_l_min", 182.0)),
-        "parsed_intent": {},
-        "anomaly_report": {},
-        "mcp_allocation": {},
-        "zk_receipt": {},
-        "skills_trace": [],
-        "final_explanation": "",
-    })
-    return Response(state_out, status=status.HTTP_200_OK)
+    }
+    state_out, execution = run_agent(state, trigger_source="api")
+    return Response({**state_out, "execution_id": execution.id}, status=status.HTTP_200_OK)
