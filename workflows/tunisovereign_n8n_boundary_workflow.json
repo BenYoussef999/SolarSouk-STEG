@@ -1,87 +1,254 @@
 {
-  "name": "TuniSovereign-AI Natural Boundary Workflow (Open-Meteo Sync & Multi-Channel ZK Audit Alert)",
+  "name": "SolarSouk-STEG Boundary Automation (Open-Meteo in, ZK audit alerts out)",
   "nodes": [
     {
-      "name": "Daily_06h00_OpenMeteo_Trigger",
+      "id": "daily-06h00-trigger",
+      "name": "Daily 06h00 Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
       "position": [
-        200,
-        200
+        0,
+        0
       ],
       "parameters": {
         "rule": {
           "interval": [
             {
-              "field": "hours",
-              "hoursInterval": 6
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
             }
           ]
         }
       }
     },
     {
-      "name": "Fetch_Tunisian_Governorate_Weather_ET0",
-      "type": "n8n-nodes-base.httpRequest",
+      "id": "manual-trigger-(demo)",
+      "name": "Manual Trigger (demo)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
       "position": [
-        440,
-        200
+        0,
+        180
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "governorates",
+      "name": "Governorates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        90
       ],
       "parameters": {
-        "url": "https://api.open-meteo.com/v1/forecast?latitude=35.17&longitude=8.83&daily=et0_fao_evapotranspiration,temperature_2m_max&timezone=Africa%2FTunis",
-        "method": "GET"
+        "jsCode": "const govs = [\n  { governorate: \"Tozeur\", lat: 33.92, lon: 8.13 },\n  { governorate: \"Kebili\", lat: 33.7, lon: 8.97 },\n  { governorate: \"Tataouine\", lat: 32.93, lon: 10.45 },\n  { governorate: \"Sfax\", lat: 34.74, lon: 10.76 }\n];\nreturn govs.map(g => ({ json: g }));"
       }
     },
     {
-      "name": "Forward_External_Context_to_Django_REST",
+      "id": "open-meteo-et0-+-tmax",
+      "name": "Open-Meteo ET0 + Tmax",
       "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
-        680,
-        200
+        480,
+        90
       ],
       "parameters": {
-        "url": "http://localhost:8000/api/v1/external-context/",
-        "method": "POST"
+        "method": "GET",
+        "url": "=https://api.open-meteo.com/v1/forecast?latitude={{ $json.lat }}&longitude={{ $json.lon }}&daily=et0_fao_evapotranspiration,temperature_2m_max&forecast_days=1&timezone=Africa%2FTunis"
       }
     },
     {
-      "name": "Django_Outbound_ZK_Settlement_Webhook",
+      "id": "shape-payload",
+      "name": "Shape Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        90
+      ],
+      "parameters": {
+        "jsCode": "const gov = $('Governorates').all()[$itemIndex].json.governorate;\nconst d = $json.daily;\nreturn [{ json: { governorate: gov,\n  et0_mm: d.et0_fao_evapotranspiration[0],\n  temp_max_c: d.temperature_2m_max[0] } }];"
+      }
+    },
+    {
+      "id": "post-to-django-external-context",
+      "name": "POST to Django external-context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        90
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/external-context/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-Secret",
+              "value": "change-me-n8n"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      }
+    },
+    {
+      "id": "django-zk-event-webhook",
+      "name": "Django ZK Event Webhook",
       "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
       "position": [
-        200,
+        0,
         420
       ],
       "parameters": {
+        "httpMethod": "POST",
         "path": "tunisovereign-zk-event",
-        "httpMethod": "POST"
-      }
+        "responseMode": "onReceived"
+      },
+      "webhookId": "6b0f1c2e-5a7d-4e55-9c1a-solarsouk0001"
     },
     {
-      "name": "Critical_Severity_or_Quota_Gate",
+      "id": "is-critical-anomaly?",
+      "name": "Is CRITICAL anomaly?",
       "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
       "position": [
-        440,
+        240,
         420
       ],
       "parameters": {
         "conditions": {
           "string": [
             {
-              "value1": "={{$json.severity}}",
-              "value2": "CRITICAL"
+              "value1": "={{ $json.body.event }}",
+              "value2": "critical_anomaly"
             }
           ]
         }
       }
     },
     {
-      "name": "Dispatch_Darja_Operator_Alert_and_Auditor_ZK_Receipt",
-      "type": "n8n-nodes-base.noOp",
+      "id": "darja-sms-to-field-operator",
+      "name": "Darja SMS to field operator",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        680,
-        420
+        480,
+        340
       ],
-      "parameters": {}
+      "parameters": {
+        "jsCode": "const e = $json.body;\nreturn [{ json: { channel: 'SMS/Telegram (Darja)', to: 'field operator ' + e.governorate,\n  message: `Tanbih! Anomalie CRITICAL fi ${e.node_code} (${e.governorate}): ${e.anomaly_type}. Verifi el pompe w el feeder.`,\n  node_code: e.node_code } }];"
+      }
+    },
+    {
+      "id": "audit-slip-to-regional-auditor",
+      "name": "Audit slip to regional auditor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        500
+      ],
+      "parameters": {
+        "jsCode": "const e = $json.body;\nreturn [{ json: { channel: 'Email (PDF audit receipt)', to: 'regional auditor ' + e.governorate,\n  subject: `ZK settlement anchored - ${e.node_code}`,\n  tx_hash: e.tx_hash, commitment_hash: e.commitment_hash, block_number: e.block_number,\n  network: e.network, private_data_on_chain: 'none (salted SHA-256 commitment only)' } }];"
+      }
     }
   ],
-  "connections": {}
+  "connections": {
+    "Daily 06h00 Trigger": {
+      "main": [
+        [
+          {
+            "node": "Governorates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger (demo)": {
+      "main": [
+        [
+          {
+            "node": "Governorates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Governorates": {
+      "main": [
+        [
+          {
+            "node": "Open-Meteo ET0 + Tmax",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open-Meteo ET0 + Tmax": {
+      "main": [
+        [
+          {
+            "node": "Shape Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Payload": {
+      "main": [
+        [
+          {
+            "node": "POST to Django external-context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Django ZK Event Webhook": {
+      "main": [
+        [
+          {
+            "node": "Is CRITICAL anomaly?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is CRITICAL anomaly?": {
+      "main": [
+        [
+          {
+            "node": "Darja SMS to field operator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit slip to regional auditor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

@@ -130,3 +130,15 @@ class SolarMLAnalysisEvent(models.Model):
 
     class Meta:
         ordering = ["-analyzed_at"]
+
+
+class ExternalWeatherContext(models.Model):
+    """Open-Meteo weather / evapotranspiration snapshot pushed by the n8n scheduled workflow."""
+    governorate = models.CharField(max_length=64, db_index=True)
+    et0_mm = models.FloatField(help_text="FAO-56 reference evapotranspiration (mm/day)")
+    temp_max_c = models.FloatField()
+    source = models.CharField(max_length=32, default="open-meteo")
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-received_at"]
