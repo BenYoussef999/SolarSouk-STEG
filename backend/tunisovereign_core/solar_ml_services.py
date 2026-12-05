@@ -65,6 +65,7 @@ def detect_recent_anomalies(node, since, hours: int = 12):
     types = []
     for col, name in (("evening_overload_rule_flag", "EVENING_FEEDER_OVERLOAD"),
                       ("voltage_rule_flag", "VOLTAGE_OUT_OF_RANGE"),
+                      ("pump_overload_rule_flag", "PUMP_OVERLOAD"),
                       ("if_flag", "ISOLATION_FOREST_OUTLIER"), ("z_flag", "ROLLING_Z_SCORE_DEVIATION")):
         if flagged[col].any():
             types.append(name)

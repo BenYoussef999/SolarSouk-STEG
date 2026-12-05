@@ -10,11 +10,15 @@ from sklearn.preprocessing import StandardScaler
 FEATURES = ["generation_kwh", "battery_soc_pct", "pump_load_kw", "irradiance_wm2", "voltage_v", "feeder_load_pct"]
 VOLTAGE_MIN = 220.0 * 0.94
 VOLTAGE_MAX = 220.0 * 1.06
+# Pump overload rule: sustained draw above 125 % of the rated pump power is a physical fault
+# (blocked impeller, short, runaway load) regardless of what the statistics say.
+PUMP_RATED_KW = 7.0
+PUMP_OVERLOAD_FACTOR = 1.25
 
 
 class SolarAnomalyDetector:
-    def __init__(self, contamination: float = 0.04, random_state: int = 42,
-                 z_window: int = 36, z_threshold: float = 3.0, z_min_periods: int = 12,
+    def __init__(self, contamination: float = 0.01, random_state: int = 42,
+                 z_window: int = 36, z_threshold: float = 3.5, z_min_periods: int = 12,
                  low_irradiance_wm2: float = 150.0):
         if not 0 < contamination <= 0.5:
             raise ValueError("contamination must be in (0, 0.5]")
@@ -78,9 +82,11 @@ class SolarAnomalyDetector:
         evening = (hour >= 17) & (hour <= 22)
         voltage_bad = (out["voltage_v"] < VOLTAGE_MIN) | (out["voltage_v"] > VOLTAGE_MAX)
         evening_overload = (out["feeder_load_pct"] > 92.0) & (out["irradiance_wm2"] < self.low_irradiance_wm2) & evening
+        pump_overload = out["pump_load_kw"] > PUMP_RATED_KW * PUMP_OVERLOAD_FACTOR
         out["voltage_rule_flag"] = voltage_bad
+        out["pump_overload_rule_flag"] = pump_overload
         out["evening_overload_rule_flag"] = evening_overload
-        out["rule_flag"] = voltage_bad | evening_overload
+        out["rule_flag"] = voltage_bad | evening_overload | pump_overload
         # Avoid noisy OR fusion: accept a physical Track 07 rule immediately, or require
         # agreement between both statistical detectors for an otherwise unexplained point.
         out["is_anomaly"] = out["rule_flag"] | (out["if_flag"] & out["z_flag"])

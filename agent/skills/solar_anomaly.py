@@ -53,6 +53,7 @@ class SolarGridAnomalySkill(BaseAgentSkill):
         flags = []
         if bool(last["evening_overload_rule_flag"]): flags.append("EVENING_FEEDER_OVERLOAD")
         if bool(last["voltage_rule_flag"]): flags.append("VOLTAGE_OUT_OF_RANGE")
+        if bool(last["pump_overload_rule_flag"]): flags.append("PUMP_OVERLOAD")
         if bool(last["if_flag"]): flags.append("ISOLATION_FOREST_OUTLIER")
         if bool(last["z_flag"]): flags.append("ROLLING_Z_SCORE_DEVIATION")
         return SolarAnomalyOutput(

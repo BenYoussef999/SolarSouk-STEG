@@ -10,13 +10,30 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 TARGETS = ("generation_kwh", "pump_load_kw")
 
 
+EXOGENOUS = ("irradiance_wm2", "battery_soc_pct")
+PERSISTENCE_TAU_STEPS = 9.0   # persistence weight exp(-k/9): ~0.9 one step ahead, ~0.05 after 4.5 h
+CLEARNESS_WINDOW = 6          # recent steps used to estimate how clear today is vs. the climatology
+CLEARNESS_MAX = 1.2
+
+
+def _slot(ts: pd.Series) -> pd.Series:
+    """10-minute slot of the local day (0..143)."""
+    return ts.dt.hour * 6 + ts.dt.minute // 10
+
+
 class SolarLoadForecaster:
-    """One-step recursive baseline; future irradiance/battery are persistence estimates."""
+    """Recursive Random Forest forecaster.
+
+    Future irradiance / battery are NOT known, so they are estimated as a blend: persistence of the
+    last observation for the next few steps (very accurate short-term), fading into the hour-of-day
+    climatology learned at fit() time for long horizons. Without that, a 16 h forecast issued at noon
+    assumed noon-level sun all night."""
     def __init__(self, n_estimators: int = 180, random_state: int = 42, lag_steps: int = 6):
         self.n_estimators, self.random_state, self.lag_steps = n_estimators, random_state, lag_steps
         self.models = {}
         self.fitted = False
         self.feature_columns = []
+        self.climatology = {}
 
     def _features(self, df: pd.DataFrame) -> pd.DataFrame:
         missing = set(TARGETS + ("irradiance_wm2", "battery_soc_pct")) - set(df.columns)
@@ -49,6 +66,11 @@ class SolarLoadForecaster:
         if len(f) < 50:
             raise ValueError("At least 50 usable time steps are required to train the forecaster")
         self.feature_columns = cols
+        ts = to_local_naive(df["timestamp"]) if "timestamp" in df else pd.Series(
+            pd.date_range("2026-01-01", periods=len(df), freq="10min"))
+        slots = _slot(ts).to_numpy()
+        self.climatology = {
+            col: pd.Series(df[col].to_numpy(), index=slots).groupby(level=0).mean() for col in EXOGENOUS}
         for target in TARGETS:
             self.models[target] = RandomForestRegressor(
                 n_estimators=self.n_estimators, min_samples_leaf=2,
@@ -66,15 +88,28 @@ class SolarLoadForecaster:
         if len(data) < self.lag_steps + 1:
             raise ValueError(f"At least {self.lag_steps + 1} historical rows are required")
         data["timestamp"] = to_local_naive(data["timestamp"])  # forecast timestamps are Tunis local time
+        # How clear is today relative to the usual day? (scales the irradiance climatology.)
+        recent = data.tail(CLEARNESS_WINDOW)
+        recent_slots = _slot(recent["timestamp"]).to_numpy()
+        clim_recent = self.climatology["irradiance_wm2"].reindex(recent_slots).to_numpy()
+        usable = clim_recent > 100.0
+        clearness = (float(np.clip(recent["irradiance_wm2"].to_numpy()[usable].mean() / clim_recent[usable].mean(),
+                                   0.0, CLEARNESS_MAX)) if usable.any() else 1.0)
+        last = {c: float(data[c].iloc[-1]) for c in EXOGENOUS}
+        last_slot = int(recent_slots[-1])
+        batt_offset = last["battery_soc_pct"] - float(self.climatology["battery_soc_pct"].get(last_slot, last["battery_soc_pct"]))
         result = []
-        for _ in range(horizon_steps):
+        for k in range(1, horizon_steps + 1):
             future_ts = data["timestamp"].iloc[-1] + pd.Timedelta(minutes=step_minutes)
             hour = future_ts.hour + future_ts.minute / 60.0
+            slot = future_ts.hour * 6 + future_ts.minute // 10
+            w = float(np.exp(-k / PERSISTENCE_TAU_STEPS))  # persistence weight, fades with the horizon
+            clim_irr = float(self.climatology["irradiance_wm2"].get(slot, last["irradiance_wm2"])) * clearness
+            clim_bat = float(self.climatology["battery_soc_pct"].get(slot, last["battery_soc_pct"])) + batt_offset * w
             row = {
                 "timestamp": future_ts,
-                # Persistence is an explicit baseline for exogenous values not forecast here.
-                "irradiance_wm2": float(data["irradiance_wm2"].iloc[-1]),
-                "battery_soc_pct": float(data["battery_soc_pct"].iloc[-1]),
+                "irradiance_wm2": max(0.0, w * last["irradiance_wm2"] + (1 - w) * clim_irr),
+                "battery_soc_pct": float(np.clip(w * last["battery_soc_pct"] + (1 - w) * clim_bat, 0.0, 100.0)),
                 "hour_sin": float(np.sin(2 * np.pi * hour / 24.0)),
                 "hour_cos": float(np.cos(2 * np.pi * hour / 24.0)),
                 "day_sin": float(np.sin(2 * np.pi * future_ts.day_of_year / 365.25)),

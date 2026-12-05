@@ -5,7 +5,7 @@ from backend.tunisovereign_core.solar_ml_synthetic import generate_solar_dataset
 
 
 class SolarAnomalyEvaluation:
-    def __init__(self, contamination: float = 0.04, random_state: int = 42):
+    def __init__(self, contamination: float = 0.01, random_state: int = 42):
         self.contamination, self.random_state = contamination, random_state
 
     def run(self, train_seed: int = 42, test_seed: int = 7) -> dict:
@@ -27,7 +27,19 @@ class SolarAnomalyEvaluation:
             "note": "Synthetic benchmark only; replace with labelled field telemetry for real-world metrics.",
         }
 
+    def run_multi_seed(self, test_seeds=(7, 11, 23, 31, 42, 57, 64, 88), train_seed: int = 42) -> dict:
+        """Mean +/- std of precision/recall/F1 over several independent synthetic test sets, so the
+        reported score does not depend on one lucky seed."""
+        import numpy as np
+        runs = [self.run(train_seed=train_seed, test_seed=s) for s in test_seeds]
+        out = {"test_seeds": list(test_seeds), "contamination": self.contamination}
+        for k in ("precision", "recall", "f1_score"):
+            vals = np.array([r[k] for r in runs])
+            out[k] = {"mean": round(float(vals.mean()), 4), "std": round(float(vals.std()), 4)}
+        return out
+
 
 if __name__ == "__main__":
     import json
-    print(json.dumps(SolarAnomalyEvaluation().run(), indent=2))
+    ev = SolarAnomalyEvaluation()
+    print(json.dumps({"single_seed": ev.run(), "multi_seed": ev.run_multi_seed()}, indent=2))
