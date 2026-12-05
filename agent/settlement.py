@@ -14,6 +14,8 @@ import json
 import os
 from pathlib import Path
 
+from config.env_secrets import get_secret
+
 DEPLOYMENT_FILE = Path(__file__).resolve().parent.parent / "contracts" / "deployment.json"
 UNIT_SCALE = 100  # contract stores uint256; 1 unit = 0.01 kWh-equivalent / litre
 
@@ -25,7 +27,7 @@ def _to_uint(value: float) -> int:
 def _salt(node_id: str, thread_id: str) -> str:
     """Per-settlement salt derived from a server-side secret. Unguessable without the secret,
     never written on-chain, and recomputable by the operator to audit a commitment."""
-    secret = os.getenv("ZK_SALT_SECRET", "dev-only-change-me").encode()
+    secret = get_secret("ZK_SALT_SECRET", "dev-only-change-me").encode()
     return hmac.new(secret, f"{node_id}|{thread_id}".encode(), hashlib.sha256).hexdigest()
 
 

@@ -3,10 +3,11 @@ Set GRPC_HMAC_SECRET in production; the default only exists so local demos work 
 import hashlib
 import hmac
 import os
+from config.env_secrets import get_secret
 
 
 def _secret() -> bytes:
-    return os.getenv("GRPC_HMAC_SECRET", "tunisovereign-hmac").encode()
+    return get_secret("GRPC_HMAC_SECRET", "tunisovereign-hmac").encode()
 
 
 def canonical(node_code: str, governorate: str, metric_type: str, value: float, iso_timestamp: str) -> str:

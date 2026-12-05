@@ -23,6 +23,7 @@ import grpc
 
 from grpc_service.proto_loader import load_stubs
 from grpc_service.signing import verify as verify_signature
+from config.env_secrets import get_secret
 
 log = logging.getLogger("grpc_service")
 pb2, pb2_grpc = load_stubs()
@@ -60,7 +61,7 @@ def _parse_ts(text: str):
 
 
 def _check_api_key(context):
-    expected = os.getenv("GRPC_API_KEY", "dev-grpc-key")
+    expected = get_secret("GRPC_API_KEY", "dev-grpc-key")
     got = dict(context.invocation_metadata()).get("x-api-key", "")
     if not hmac.compare_digest(got, expected):
         context.abort(grpc.StatusCode.UNAUTHENTICATED, "invalid or missing x-api-key metadata")

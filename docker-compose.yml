@@ -35,6 +35,16 @@ services:
       - path: .env
         required: false
     environment: &appenv
+      # Demo defaults so `docker compose up` works with no .env. Override every one of these in
+      # .env (and set DJANGO_DEBUG=0) for anything that is not a local demo.
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-compose-demo-secret-key-change-me-0123456789}
+      ZK_SALT_SECRET: ${ZK_SALT_SECRET:-compose-demo-zk-salt-change-me}
+      GRPC_HMAC_SECRET: ${GRPC_HMAC_SECRET:-compose-demo-hmac-change-me}
+      GRPC_API_KEY: ${GRPC_API_KEY:-compose-demo-grpc-key-change-me}
+      N8N_SHARED_SECRET: ${N8N_SHARED_SECRET:-compose-demo-n8n-change-me}
+      # Demo must prove real on-chain settlement: fail loudly instead of falling back to a simulated tx.
+      SETTLEMENT_MODE: ${SETTLEMENT_MODE:-chain}
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       WEB3_RPC_URL: http://anvil-blockchain:8545

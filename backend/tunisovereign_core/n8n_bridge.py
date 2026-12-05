@@ -19,6 +19,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .models import AnomalyAndForecastEvent, ExternalWeatherContext, OnChainZKReceipt
+from config.env_secrets import get_secret
 
 log = logging.getLogger(__name__)
 HEATWAVE_TEMP_C = 38.0
@@ -35,7 +36,7 @@ class ExternalContextSerializer(serializers.Serializer):
 @permission_classes([AllowAny])
 def external_context(request):
     """POST /api/v1/external-context/ - called by the n8n Open-Meteo workflow (X-N8N-Secret header)."""
-    expected = os.getenv("N8N_SHARED_SECRET", "change-me-n8n")
+    expected = get_secret("N8N_SHARED_SECRET", "change-me-n8n")
     given = request.headers.get("X-N8N-Secret", "")
     if not hmac.compare_digest(given.encode(), expected.encode()):
         return Response({"detail": "invalid n8n secret"}, status=status.HTTP_403_FORBIDDEN)

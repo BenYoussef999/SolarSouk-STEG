@@ -3,11 +3,24 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-only-change-me")
-DEBUG = os.getenv("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",")
+# Secure by default: DEBUG is OFF unless DJANGO_DEBUG=1, and a real secret is mandatory when it is off.
+# (JWTs are signed with SECRET_KEY, so a short/guessable key lets anyone forge a NATIONAL_ADMIN token.)
+DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY is not set. Copy .env.example to .env and set it "
+            "(or set DJANGO_DEBUG=1 for a local demo).")
+    SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production-0123456789"  # >= 32 bytes for HS256
+elif len(SECRET_KEY) < 32:
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY must be at least 32 characters (HS256 JWT signing).")
+ALLOWED_HOSTS = [h.strip() for h in os.getenv(
+    "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],web,testserver").split(",") if h.strip()]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
