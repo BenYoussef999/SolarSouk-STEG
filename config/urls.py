@@ -18,6 +18,7 @@ from backend.tunisovereign_core.api_rest import (
     darja_intent_webhook,
 )
 from backend.tunisovereign_core.n8n_bridge import external_context
+from backend.tunisovereign_core.sse import stream_events
 from backend.tunisovereign_core.schema_graphql import AuthenticatedGraphQLView, schema
 
 router = DefaultRouter()
@@ -37,6 +38,7 @@ urlpatterns = [
     path("api/auth/refresh/", TokenRefreshView.as_view()),
     path("api/v1/darja-intent/", darja_intent_webhook),
     path("api/v1/external-context/", external_context),
+    path("api/v1/stream/", stream_events),
     path("api/v1/", include(router.urls)),
     path("graphql/", csrf_exempt(AuthenticatedGraphQLView.as_view(schema=schema))),
 ]
