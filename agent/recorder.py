@@ -22,8 +22,9 @@ def record_execution(final_state: dict, trigger_source: str = "cli"):
         trigger_source=trigger_source,
         darja_transcript=final_state.get("darja_input", ""),
         parsed_intent_json=final_state.get("parsed_intent", {}),
+        graph_path=[t[len("node::"):] for t in trace if t.startswith("node::")],
         mcp_tools_invoked=[t for t in trace if t.startswith("FastMCP::")],
-        skills_executed=[t for t in trace if not t.startswith("FastMCP::")],
+        skills_executed=[t for t in trace if not t.startswith(("FastMCP::", "node::"))],
         final_recommendation=final_state.get("final_explanation", ""),
         confidence_score=final_state.get("confidence", 0.0),
     )

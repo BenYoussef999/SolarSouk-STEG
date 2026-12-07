@@ -21,7 +21,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, serializers, status, viewsets
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -299,11 +299,37 @@ class AgentLoopExecutionViewSet(RoleGatedMixin, GovernorateScopedMixin, QueryPar
 
 class OnChainZKReceiptViewSet(RoleGatedMixin, QueryParamFilterMixin, viewsets.ReadOnlyModelViewSet):
     """Receipts only hold salted commitments and public inputs, so every stakeholder may verify them."""
-    queryset = OnChainZKReceipt.objects.select_related("agent_execution").order_by("-block_number")
+    queryset = OnChainZKReceipt.objects.select_related("agent_execution__node__coop").order_by("-block_number")
     serializer_class = OnChainZKReceiptSerializer
+    permission_by_action = {"verify": [IsRegionalAuditor]}
     filter_fields = {"tx_hash": "tx_hash", "network_name": "network_name",
                      "thread_id": "agent_execution__thread_id",
                      "is_verified_on_chain": "is_verified_on_chain"}
+
+    @action(detail=True, methods=["post"])
+    def verify(self, request, pk=None):
+        """POST /api/v1/zk-receipts/<id>/verify/  (auditors / admins): selective disclosure.
+        The server rebuilds the private witness (node code, salt) and asks TuniSovereignLedger.verifyDisclosure
+        to recompute the commitment on-chain. In Track 7 the anchored cap IS the window's metered total,
+        so reading == max_quota_units."""
+        from agent.settlement import verify_on_chain
+
+        receipt = self.get_object()
+        node = receipt.agent_execution.node
+        if node is None:
+            return Response({"detail": "Execution has no node; witness cannot be rebuilt."},
+                            status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        _require_node_access(request.user, node)
+        pub = receipt.public_inputs_json or {}
+        try:
+            allocated, cap = float(pub["allocated_units"]), float(pub["max_quota_units"])
+        except (KeyError, TypeError, ValueError):
+            return Response({"detail": "Receipt has no public inputs to verify against."},
+                            status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        result = verify_on_chain(receipt.zk_commitment_hash, node.node_code, cap, allocated, cap,
+                                 receipt.agent_execution.thread_id)
+        return Response({"receipt_id": receipt.pk, "tx_hash": receipt.tx_hash,
+                         "commitment": receipt.zk_commitment_hash, **result})
 
 
 # ============================================================================

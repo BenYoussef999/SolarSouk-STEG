@@ -36,7 +36,7 @@ def run_sovereign_agent_loop(initial_state: SovereignAgentState) -> SovereignAge
 
     # Node 1: Darja Voice/SMS Intent Skill
     s1 = DarjaDialectParserSkill()
-    state["parsed_intent"] = s1.run({"text": state["darja_input"]})
+    state["parsed_intent"] = s1.run({"text": state["darja_input"], "domain": "water"})
     state["skills_trace"].append(s1.name)
 
     # Node 2: ML Telemetry Anomaly Verification Skill

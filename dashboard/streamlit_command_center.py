@@ -49,6 +49,8 @@ if submitted:
         "final_explanation": "",
     })
     st.success(res["final_explanation"])
+    if res.get("final_reply_darja"):
+        st.info(res["final_reply_darja"])
     j1, j2, j3 = st.columns(3)
     j1.json(res["parsed_intent"])
     j2.json(res["mcp_allocation"])

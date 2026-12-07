@@ -4,8 +4,10 @@ Statement proven:  claimed_green_kwh <= generated_kwh  (you cannot sell more gre
 your inverter generated). Uses the same salted-hash commitment as the settlement layer, so the
 commitment produced here is exactly the one anchored on-chain.
 
-Honest scope: this is a hash COMMITMENT with a range check, not a zk-SNARK. The contract still
-sees claimed and cap values; what stays off-chain is the node identity and the metered readings."""
+Honest scope: this is a hash COMMITMENT with a range check, not a zk-SNARK. The contract sees the
+claimed kWh and the cap (the window's metered total), because it enforces claim <= cap itself. What
+stays off-chain: the node identity, the salt and the raw 10-minute telemetry. An auditor can open the
+commitment on-chain with TuniSovereignLedger.verifyDisclosure (see agent.settlement.verify_on_chain)."""
 from pydantic import BaseModel, Field
 
 from agent.settlement import build_commitment, verify_commitment

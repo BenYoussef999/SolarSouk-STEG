@@ -41,6 +41,8 @@ def test_run_agent_records_execution_and_receipt_linked_to_the_node(world):
     assert execution.node == world.node_toz and execution.thread_id == "t-rec"
     assert "FastMCP::optimize_pump_schedule" in execution.mcp_tools_invoked
     assert "zk_green_energy_origin_prover" in execution.skills_executed
+    assert execution.graph_path[0] == "intake" and execution.graph_path[-1] == "settlement"
+    assert not any(t.startswith("node::") for t in execution.skills_executed)
     receipt = execution.zk_receipt
     assert receipt.tx_hash == final["zk_receipt"]["tx_hash"] and receipt.is_verified_on_chain is False  # simulated
     assert summarize_run(final, execution)["zk_receipt"]["public_inputs"]["carbon_credit_kg"] > 0
@@ -121,3 +123,24 @@ def test_graphql_shows_the_agent_execution_and_receipt_after_a_run(api, world):
                  HTTP_AUTHORIZATION=f"Bearer {tok}").json()
     ex = out["data"]["cooperatives"][0]["nodes"][0]["recentAgentExecutions"][0]
     assert ex["threadId"] == "gql-1" and ex["zkReceipt"]["txHash"].startswith("0x")
+
+
+# ---------------------------------------------------------------- on-chain disclosure endpoint
+def test_receipt_verify_endpoint_is_for_auditors_and_checks_the_commitment(api, world, monkeypatch):
+    monkeypatch.setenv("SETTLEMENT_MODE", "simulated")
+    make_solar_rows(world.node_toz, n=72)
+    make_solar_rows(world.node_keb, n=72)
+    assert post(api, world.farmer_toz, {"node_code": "TOZ-SOLAR-01", "thread_id": "v-1"}).status_code == 200
+    assert post(api, world.farmer_keb, {"node_code": "KEB-SOLAR-01", "thread_id": "v-2"}).status_code == 200
+    rid = OnChainZKReceipt.objects.get(agent_execution__thread_id="v-1").pk
+    rid_keb = OnChainZKReceipt.objects.get(agent_execution__thread_id="v-2").pk
+
+    api.force_authenticate(world.farmer_toz)
+    assert api.post(f"/api/v1/zk-receipts/{rid}/verify/").status_code == 403       # members cannot open it
+    api.force_authenticate(world.auditor_toz)
+    r = api.post(f"/api/v1/zk-receipts/{rid}/verify/")
+    assert r.status_code == 200 and r.json()["valid"] is True and r.json()["checked_on"] == "local"
+    assert api.post(f"/api/v1/zk-receipts/{rid_keb}/verify/").status_code == 403   # other governorate
+
+    OnChainZKReceipt.objects.filter(pk=rid).update(zk_commitment_hash="0x" + "11" * 32)  # tampered record
+    assert api.post(f"/api/v1/zk-receipts/{rid}/verify/").json()["valid"] is False

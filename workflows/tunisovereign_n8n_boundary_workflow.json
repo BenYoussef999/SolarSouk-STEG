@@ -160,6 +160,19 @@
       "parameters": {
         "jsCode": "const e = $json.body;\nreturn [{ json: { channel: 'Email (PDF audit receipt)', to: 'regional auditor ' + e.governorate,\n  subject: `ZK settlement anchored - ${e.node_code}`,\n  tx_hash: e.tx_hash, commitment_hash: e.commitment_hash, block_number: e.block_number,\n  network: e.network, private_data_on_chain: 'none (salted SHA-256 commitment only)' } }];"
       }
+    },
+    {
+      "id": "darja-confirmation-to-farmer",
+      "name": "Darja confirmation to farmer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        660
+      ],
+      "parameters": {
+        "jsCode": "const e = $json.body;\nconst tx = (e.tx_hash || '').slice(0, 12);\nreturn [{ json: { channel: 'SMS/Telegram (Darja)', to: 'farmer ' + e.governorate,\n  message: `Barka 3lik ya khouya! El courant el khadhra mta3 ${e.node_code} (${e.governorate}) tsajjel w tthabbet 3al blockchain. Recu: ${tx}...`,\n  node_code: e.node_code, tx_hash: e.tx_hash } }];"
+      }
     }
   ],
   "connections": {
@@ -241,6 +254,11 @@
         [
           {
             "node": "Audit slip to regional auditor",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Darja confirmation to farmer",
             "type": "main",
             "index": 0
           }

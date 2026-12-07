@@ -51,10 +51,12 @@ def summarize_run(final_state: dict, execution) -> dict:
         "generated_kwh": final_state.get("generated_kwh"),
         "claimed_green_kwh": final_state.get("claimed_green_kwh"),
         "retries": final_state.get("retries", 0),
+        "graph_path": [t[len("node::"):] for t in final_state.get("skills_trace", []) if t.startswith("node::")],
         "policy_violations": final_state.get("policy_violations", []),
         "auditor_alert": bool(final_state.get("auditor_alert")),
         "zk_receipt": None if not receipt else {
             k: receipt.get(k) for k in ("commitment_hash", "tx_hash", "block_number", "network",
                                         "simulated", "public_inputs")},
         "final_explanation": final_state.get("final_explanation", ""),
+        "final_reply_darja": final_state.get("final_reply_darja", ""),
     }

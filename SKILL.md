@@ -7,12 +7,13 @@ and **where it is tested**. All skills extend `agent/skills/base.py::BaseAgentSk
 
 ## 1. DarjaDialectParserSkill — `darja_dialect_parser`
 - **Use when:** free text / SMS / voice transcript (Tunisian Darja, French, Arabic script) arrives with a request.
-- **In:** `text` (1-1000 chars), `default_governorate`.
-- **Out:** `governorate` (whitelisted), `intent_type`, `requested_units`, `urgent`, `detected_dialect`,
-  `confidence`, `source` (`groq` | `fallback`), `raw_excerpt`.
+- **In:** `text` (1-1000 chars), `default_governorate`, (Track 7 vocabulary only).
+- **Out:** `governorate` (whitelisted), `intent_type` (solar: `SELL_GREEN_ENERGY` | `PUMP_SCHEDULE_REQUEST` |
+  `FAULT_REPORT` | `STATUS_QUERY`), `requested_units` + `unit` (kWh; 0 = not stated), `urgent`, `reported_voltage_v`,
+  `reported_battery_pct`, `detected_dialect`, `confidence`, `source` (`groq` | `fallback`), `raw_excerpt`.
 - **Guarantees:** the LLM (Groq `llama-3.3-70b`) only fills a fixed schema; any bad output, missing key or
   network failure falls back to deterministic rules. Text is treated as untrusted input.
-- **Limit:** intent vocabulary is still water-oriented (see AGENTS.md).
+- **Limit:** the fallback is keyword-based (Arabizi, French, Arabic script); unusual phrasing relies on the LLM path.
 - **Tests:** `tests/test_darja.py`
 
 ## 2. IrradianceAndLoadForecasterSkill — `irradiance_and_load_forecaster`

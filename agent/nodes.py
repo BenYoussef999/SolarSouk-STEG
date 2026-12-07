@@ -9,6 +9,7 @@ Flow:  intake -> anomaly_check -> forecast -> mcp_policy -> pump_optimizer -> po
 """
 from agent.settlement import settle_on_chain
 from agent.skills.darja_parser import DarjaDialectParserSkill
+from agent.skills.darja_reply import reply_auditor_alert, reply_nothing_to_settle, reply_settled
 from agent.skills.zk_green_energy import ZKGreenEnergyOriginProverSkill
 from agent.state import AgentState
 from mcp_server.solarsouk_mcp import (
@@ -107,13 +108,15 @@ def alert_auditor_node(state: AgentState) -> dict:
             f"[Thread {state['thread_id']}] AUDITOR ALERT for node {state['node_code']} "
             f"({state['governorate']}): {', '.join(state['policy_violations'])} "
             f"after {state.get('retries', 0)} correction(s). Nothing was anchored on-chain."),
+        "final_reply_darja": reply_auditor_alert(state),
     }
 
 
 def no_settlement_node(state: AgentState) -> dict:
     return {"final_explanation": (
         f"[Thread {state['thread_id']}] Node {state['node_code']}: no green energy was generated in the "
-        "analysis window, so there is nothing to settle."), "confidence": 0.9}
+        "analysis window, so there is nothing to settle."),
+        "final_reply_darja": reply_nothing_to_settle(state), "confidence": 0.9}
 
 
 def zk_prover_node(state: AgentState) -> dict:
@@ -151,5 +154,6 @@ def settlement_node(state: AgentState) -> dict:
         f"({state.get('retries', 0)} correction(s)), {carbon} kg CO2e ({policy['policy_source']} factor). "
         f"Commitment {receipt['commitment_hash'][:18]}... Tx {receipt['tx_hash'][:18]}...")
     return {"zk_receipt": receipt, "final_explanation": explanation,
+            "final_reply_darja": reply_settled(state, claimed, carbon, receipt["tx_hash"]),
             "skills_trace": _trace(state, "settle_on_chain"),
             "confidence": 0.8 if anomaly["is_anomaly"] else 0.95}

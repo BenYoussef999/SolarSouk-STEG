@@ -11,7 +11,7 @@ class StakeholderUser(AbstractUser):
         AGENT_SERVICE = "AGENT_SERVICE", "Autonomous AI Agent & MCP Service Account"
 
     role = models.CharField(max_length=24, choices=Role.choices, default=Role.COOP_MEMBER)
-    governorate = models.CharField(max_length=64, db_index=True, default="Kasserine")
+    governorate = models.CharField(max_length=64, db_index=True, default="Tozeur")
     wallet_address = models.CharField(max_length=42, blank=True, null=True)
     preferred_dialect = models.CharField(max_length=16, default="ar-TN")
 
@@ -20,8 +20,8 @@ class CooperativeUnit(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=120)
     governorate = models.CharField(max_length=64, db_index=True)
-    track_domain = models.CharField(max_length=64, default="Track_01_Water_Agri")
-    daily_quota_limit = models.FloatField(help_text="Max daily resource/water/medicine quota")
+    track_domain = models.CharField(max_length=64, default="Track_07_SolarSouk_STEG")
+    daily_quota_limit = models.FloatField(help_text="Max daily green-energy settlement quota (kWh)")
     contract_address = models.CharField(max_length=42, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -74,6 +74,7 @@ class AgentLoopExecution(models.Model):
     trigger_source = models.CharField(max_length=64)
     darja_transcript = models.TextField(blank=True)
     parsed_intent_json = models.JSONField(default=dict)
+    graph_path = models.JSONField(default=list, help_text="Ordered LangGraph nodes executed, incl. every replan pass")
     mcp_tools_invoked = models.JSONField(default=list)
     skills_executed = models.JSONField(default=list)
     final_recommendation = models.TextField()

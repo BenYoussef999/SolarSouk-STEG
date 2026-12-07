@@ -19,6 +19,7 @@ from backend.tunisovereign_core.api_rest import (
 )
 from backend.tunisovereign_core.n8n_bridge import external_context
 from backend.tunisovereign_core.sse import stream_events
+from backend.tunisovereign_core.ui import asset, page
 from backend.tunisovereign_core.schema_graphql import AuthenticatedGraphQLView, schema
 
 router = DefaultRouter()
@@ -32,6 +33,9 @@ router.register("agent-executions", AgentLoopExecutionViewSet, basename="agent-e
 router.register("zk-receipts", OnChainZKReceiptViewSet, basename="zk-receipts")
 
 urlpatterns = [
+    path("", page("user.html")),
+    path("console/", page("console.html")),
+    path("ui/<str:name>", asset),
     path("admin/", admin.site.urls),
     path("api/auth/register/", RegisterView.as_view()),
     path("api/auth/login/", SovereignTokenObtainPairView.as_view()),

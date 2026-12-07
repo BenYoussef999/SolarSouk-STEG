@@ -30,19 +30,17 @@ Django signals -> n8n webhook (CRITICAL anomaly, anchored receipt); n8n cron -> 
 | `grpc_service/`, `protos/`, `simulator/` | contract-first ingestion + signed telemetry generator |
 | `agent/` | graph, nodes, state, checkpointer, settlement, runner, `skills/` |
 | `mcp_server/solarsouk_mcp.py` | FastMCP server `SolarGridMCP` (Track 7) |
-| `contracts/` | `TuniSovereignLedger.sol`, `deploy.py` |
+| `contracts/` | `TuniSovereignLedger.sol` (anchor + `verifyDisclosure`), `deploy.py` |
+| `frontend/` | `user.html` (farmers), `console.html` (governorate map, agent-loop trace inspector, live stream, receipt verifier) |
 | `tests/` | everything; runs offline |
 
-Legacy files from the starter template (Track 1 water demo) still exist and are NOT used by the Track 7
-agent: `agent/langgraph_agent.py`, `agent/skills/tunisovereign_skills.py`, `mcp_server/tunisovereign_mcp.py`,
-`backend/tunisovereign_core/ml_anomaly.py`, `ml_detector.py`, `contracts/web3_zk_client.py`,
-`dashboard/streamlit_command_center.py`. Do not extend them; do not import them from new code.
+The Track 1 (water) starter code has been removed; nothing in this repository is Track 1 any more.
 
 ## Commands
 ```bash
 pip install -r requirements.txt
 python -m pytest                                # full suite, in-memory SQLite, no Docker or env vars needed
-docker compose up --build                       # db, redis, anvil, web(:8000), grpc(:50051), dashboard(:8501), n8n(:5678)
+docker compose up --build                       # db, redis, anvil, web(:8000), grpc(:50051), n8n(:5678)   # UI: http://localhost:8000/ (users) and /console/ (map, trace inspector, receipt verifier)
 python manage.py seed_demo                      # demo users (one per role) + 4 solar nodes
 python manage.py rungrpc                        # gRPC ingestion server
 python simulator/tunisian_simulator.py --scenario evening-overload   # normal | voltage | evening-overload
@@ -65,23 +63,29 @@ curl -N -H "Authorization: Bearer $JWT" "http://localhost:8000/api/v1/stream/?re
 2. **A violating claim is never committed or anchored.** `ZKGreenEnergyOriginProverSkill` returns
    `compliant=False, commitment_hash=None`; the contract also reverts if `allocated > max`.
 3. **Privacy:** node id, raw readings and the salt stay off-chain. Only the commitment, governorate,
-   thread id and the claimed/cap units go on-chain. SSE/REST must not expose raw telemetry or witnesses.
+   thread id and the claimed/cap units go on-chain (the cap is the window's metered total, so that total is public). SSE/REST must not expose raw telemetry or witnesses.
 4. **Scoping:** `COOP_MEMBER` and `REGIONAL_AUDITOR` only see their own governorate in REST, GraphQL and SSE.
 5. **Skills** subclass `BaseAgentSkill`, take/return Pydantic models, are cached per process via
    `solar_registry.py` (training a model takes seconds), and have a unit test.
 6. Time: stored timestamps are UTC; "evening" and pump hours use Tunis local time (`timeutil.to_local_naive`).
-7. The LangGraph state is checkpointed to PostgreSQL after every node (`AGENT_CHECKPOINTER=memory` only for tests).
+7. Every executed graph node (including each replan pass) is recorded as `node::<name>` in `skills_trace` and stored in
+   `AgentLoopExecution.graph_path`; the console's trace inspector replays it.
+8. The LangGraph state is checkpointed to PostgreSQL after every node (`AGENT_CHECKPOINTER=memory` only for tests).
 
 ## Honest scope / known limitations (say these in the defense before being asked)
-- The "ZK" layer is a **salted SHA-256 commitment with a range check**, not a zk-SNARK. The contract sees
-  claimed and cap units; the commitment is auditor-recomputable from the private witness.
-  `max_quota` is the metered generation of the window, supplied by the agent — trust rests on the HMAC-signed gRPC telemetry.
+- The "ZK" layer is a **salted SHA-256 commitment with a range check**, not a zk-SNARK. The contract sees the
+  claimed and cap units. The commitment is opened by *selective disclosure*: `verifyDisclosure` (an `eth_call`, no
+  transaction) recomputes the SHA-256 on-chain and checks `allocated <= maxQuota <= reading` against the anchored
+  public inputs; `POST /api/v1/zk-receipts/<id>/verify/` (auditors/admins) drives it. `max_quota` is the metered
+  generation of the window, supplied by the agent: trust rests on the HMAC-signed gRPC telemetry.
 - Net-metering tariff (0.25 TND/kWh) and carbon factor (0.5 kg/kWh) are **course-illustrative**, not official STEG/ANME values.
 - ML metrics come from a **synthetic** generator. The physical rules (voltage, feeder, pump overload) were
   written from the spec's thresholds and the generator injects those same fault types, so recall is optimistic;
   treat the multi-seed numbers as a regression guard, not field performance.
-- `DarjaDialectParserSkill` still parses a water-style request (litres, `LEAK_REPORT`); its output only feeds
-  `parsed_intent`/`confidence`. A solar-specific intent schema (sell kWh, reschedule pumps, report overload) is future work.
+- `DarjaDialectParserSkill` parses solar requests (`SELL_GREEN_ENERGY`, `PUMP_SCHEDULE_REQUEST`, `FAULT_REPORT`,
+  `STATUS_QUERY`; kWh, voltage, battery %). Its output only feeds `parsed_intent`/`confidence`: the text never sets the
+  claim, the gate and prover use signed telemetry. Replies in Darja come from `skills/darja_reply.py` (templates built
+  from verified numbers) and from the n8n boundary alerts.
 - Pump-overload rule assumes a 7 kW rated pump (`solar_ml.PUMP_RATED_KW`); change it per site.
 
 ## Conventions

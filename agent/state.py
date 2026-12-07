@@ -26,4 +26,5 @@ class AgentState(TypedDict, total=False):
     zk_receipt: dict
     skills_trace: List[str]
     final_explanation: str
+    final_reply_darja: str    # same verified outcome, in Tunisian Darja (agent/skills/darja_reply.py)
     confidence: float

@@ -83,23 +83,6 @@ services:
       web:
         condition: service_healthy
 
-  dashboard:
-    build: .
-    command: streamlit run dashboard/streamlit_command_center.py --server.port 8501 --server.address 0.0.0.0
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      <<: *appenv
-      API_URL: http://web:8000
-    volumes:
-      - .:/app
-    ports:
-      - "8501:8501"
-    depends_on:
-      web:
-        condition: service_healthy
-
   n8n-boundary:
     image: docker.n8n.io/n8nio/n8n:latest
     environment:

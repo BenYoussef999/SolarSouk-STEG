@@ -1,0 +1,101 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SolarSouk Test Console</title><link rel="stylesheet" href="/ui/app.css"></head><body><div class="wrap">
+<header><div class="brand"><div class="sun"></div><div>Test Console<small>SolarSouk-STEG · developer and demo tools · <a href="/" style="color:inherit">user app</a></small></div></div>
+<div class="row" style="flex:0"><span id="who" class="mute">not signed in</span><span class="mute"><i class="dot" id="dot"></i><span id="liveTxt">stream off</span></span></div></header>
+<div class="grid g2">
+<div class="card"><h2>1 · Sign in as</h2><div class="row" id="users"></div>
+<label for="pw">Demo password</label><input id="pw" value="ChangeMe!2026-demo"><p id="err" class="chip bad hide"></p></div>
+<div class="card"><h2>2 · Endpoint health</h2><table><tbody id="health"></tbody></table><div style="margin-top:10px"><button id="chk">Re-check</button></div></div>
+<div class="card"><h2>3 · Run the agent</h2>
+<label for="node" style="margin-top:0">Node</label><select id="node"></select>
+<label for="msg">Darja input</label><textarea id="msg">Ya khouya fi Tozeur nheb nbi3 el courant el khadhra</textarea>
+<div class="row"><div><label for="claim">Claimed green kWh</label><input id="claim" type="number" placeholder="empty = honest"></div><div><label for="tid">Thread id</label><input id="tid" placeholder="auto"></div></div>
+<div class="row" style="margin-top:12px"><button class="p" id="run">Run</button><button id="over">Overclaim 9999</button><button id="dup">Reuse thread (409)</button></div>
+<h2 style="margin-top:16px">Response <span id="rs" class="chip"></span></h2><pre id="out">-</pre></div>
+<div class="card"><h2>4 · Live event stream</h2>
+<div class="row"><select id="rep"><option value="0">new only</option><option value="5">replay 5</option><option value="20">replay 20</option></select><button id="con">Connect</button><button id="clr">Clear</button></div>
+<div class="log" id="log" style="margin-top:10px"></div></div>
+<div class="card" style="grid-column:1/-1"><h2>5 · Governorate map · live node health</h2>
+<div class="mapbox"><svg id="map" class="map" role="img" aria-label="Schematic map of Tunisia with solar nodes by governorate"></svg>
+<div id="mapinfo"><p class="mute">Click a governorate. Marker colour = worst recent anomaly (green none, amber low/medium, red critical). Schematic outline, not survey-grade.</p></div></div></div>
+<div class="card" style="grid-column:1/-1"><h2>6 · Agent loop trace inspector</h2>
+<div class="row" style="flex:0"><select id="exsel" aria-label="Agent execution"></select><button id="exref">Refresh</button></div>
+<div id="trace" style="margin-top:12px"><p class="mute">Sign in as an auditor or admin to inspect agent runs.</p></div></div>
+<div class="card" style="grid-column:1/-1"><h2>7 · On-chain receipt verifier</h2><div class="row" style="flex:0"><button id="rcp">Load latest receipts</button></div>
+<table style="margin-top:10px"><thead><tr><th>Block</th><th>Network</th><th>On-chain</th><th>Transaction</th><th>Commitment</th><th>Open commitment</th></tr></thead><tbody id="rc"></tbody></table></div>
+</div></div>
+<script src="/ui/core.js"></script><script>
+const USERS=["admin_demo","auditor_tozeur","farmer_tozeur","agent_demo"];let es,last;
+$("#users").replaceChildren(...USERS.map(u=>h("button",{onclick:()=>signin(u)},u)));
+async function signin(u){try{await Auth.login(u,$("#pw").value);$("#err").classList.add("hide");const c=Auth.claims;$("#who").textContent=`${u} · ${c.role} · ${c.governorate}`;
+  const r=await api("/api/v1/nodes/");$("#node").replaceChildren(...list(r.body).map(n=>h("option",{value:n.node_code},n.node_code)));health();connect();loadMap();loadTrace()}
+  catch(e){$("#err").textContent=e.message;$("#err").classList.remove("hide")}}
+
+/* ---- governorate map ---- */
+const GOV={Tozeur:[8.13,33.92],Kebili:[8.97,33.70],Tataouine:[10.45,32.93],Sfax:[10.76,34.74]};
+const OUTLINE=[[8.6,37.17],[9.3,37.33],[10.2,37.22],[10.95,37.05],[11.05,36.8],[10.55,36.5],[10.75,36],[11.1,35.65],[11.1,35.2],[10.6,34.7],[10.15,34.3],[10.1,33.85],[10.9,33.75],[11.55,33.17],[11.1,32.6],[10.7,32],[10.45,31.3],[9.55,30.25],[9.2,31.5],[8.35,32.55],[8,33.2],[7.55,34],[8.25,34.75],[8.3,35.4],[8.65,35.7],[8.35,36.5],[8.7,36.95]];
+const pt=([lo,la])=>[(lo-7.3)*83+14,(37.5-la)*100+10];
+const RANK={NONE:0,LOW:1,MEDIUM:2,CRITICAL:3},COLOR=["var(--ok)","var(--warn)","var(--warn)","var(--bad)"];
+let MAP={};
+async function loadMap(){if(!Auth.token)return;
+  const [c,n,a]=await Promise.all([api("/api/v1/cooperatives/"),api("/api/v1/nodes/"),api("/api/v1/anomalies/")]);
+  const coopGov=Object.fromEntries(list(c.body).map(x=>[x.id,x.governorate])),nodeById={};
+  MAP=Object.fromEntries(Object.keys(GOV).map(g=>[g,{nodes:[],anoms:[],worst:0}]));
+  list(n.body).forEach(x=>{const g=coopGov[x.coop];nodeById[x.id]=x;if(MAP[g])MAP[g].nodes.push(x.node_code)});
+  list(a.body).forEach(x=>{const nd=nodeById[x.node],g=nd&&coopGov[nd.coop];if(!MAP[g])return;
+    MAP[g].anoms.push({...x,node_code:nd.node_code});MAP[g].worst=Math.max(MAP[g].worst,RANK[x.severity]??1)});
+  drawMap()}
+function drawMap(sel){const svg=$("#map");svg.setAttribute("viewBox","0 0 400 760");
+  const poly=OUTLINE.map(p=>pt(p).map(v=>v.toFixed(1)).join(",")).join(" ");
+  const marks=Object.entries(GOV).map(([g,ll])=>{const[x,y]=pt(ll),m=MAP[g]||{nodes:[],worst:0};
+    return `<g class="gov" data-g="${g}" tabindex="0" role="button" aria-label="${g}: ${m.nodes.length} nodes"><circle cx="${x}" cy="${y}" r="${sel===g?15:11}" fill="${COLOR[m.worst]}" stroke="var(--ink)" stroke-width="${sel===g?3:1.5}"/><text x="${x+18}" y="${y+5}">${g} (${m.nodes.length})</text></g>`}).join("");
+  svg.innerHTML=`<polygon points="${poly}" class="land"/>${marks}`;
+  svg.querySelectorAll(".gov").forEach(el=>{const g=el.dataset.g,open=()=>{drawMap(g);showGov(g)};el.onclick=open;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")open()}})}
+function showGov(g){const m=MAP[g];
+  $("#mapinfo").replaceChildren(h("h2",{},g),h("p",{},`${m.nodes.length} node(s): `,h("span",{class:"mono"},m.nodes.join(", ")||"none")),
+    h("p",{class:"mute"},m.anoms.length?"Recent anomalies":"No recent anomalies"),
+    ...m.anoms.slice(0,6).map(x=>h("div",{},h("span",{class:"chip "+(x.severity==="CRITICAL"?"bad":"warn")},x.severity)," ",x.anomaly_type," · ",h("span",{class:"mono"},x.node_code))))}
+
+/* ---- agent loop trace inspector ---- */
+let EX=[];
+async function loadTrace(){if(!Auth.token)return;const r=await api("/api/v1/agent-executions/");
+  if(!r.ok){$("#trace").replaceChildren(h("p",{class:"mute"},r.status===403?"Agent runs are visible to auditors and admins.":"Could not load agent runs ("+r.status+")"));return}
+  EX=list(r.body);const sel=$("#exsel");sel.replaceChildren(...EX.slice(0,25).map((x,i)=>h("option",{value:i},`${new Date(x.created_at).toLocaleTimeString()} · ${x.thread_id}`)));
+  sel.onchange=()=>showTrace(EX[+sel.value]);EX.length?showTrace(EX[0]):$("#trace").replaceChildren(h("p",{class:"mute"},"No agent runs yet. Use section 3."))}
+function showTrace(x){const path=x.graph_path||[],loops=path.filter(n=>n==="replan").length;
+  const kind=n=>n==="replan"?"warn":n==="alert_auditor"?"bad":n==="settlement"?"ok":n==="no_settlement"?"":"";
+  const flow=h("div",{class:"flow"});path.forEach((n,i)=>{if(i)flow.append(h("span",{class:"arr","aria-hidden":"true"},"→"));flow.append(h("span",{class:"chip "+kind(n)},n))});
+  $("#trace").replaceChildren(
+    h("div",{class:"row"},h("span",{class:"chip "+(x.zk_receipt?"ok":"warn")},x.zk_receipt?"Settled on-chain":"No settlement"),
+      loops?h("span",{class:"chip warn"},`${loops} self-correction loop${loops>1?"s":""}`):"",h("span",{class:"chip"},"confidence "+Math.round(x.confidence_score*100)+"%"),
+      h("span",{class:"mono"},"checkpoint thread: "+x.thread_id)),
+    h("h2",{style:"margin-top:14px"},"Path through the LangGraph state machine"),path.length?flow:h("p",{class:"mute"},"Run recorded before path tracing existed."),
+    h("div",{class:"grid g2",style:"margin-top:14px"},
+      h("div",{},h("h2",{},"MCP calls"),...(x.mcp_tools_invoked||[]).map(t=>h("div",{class:"mono"},t.replace("FastMCP::","")))),
+      h("div",{},h("h2",{},"Skills"),...(x.skills_executed||[]).map(t=>h("div",{class:"mono"},t)))),
+    h("h2",{style:"margin-top:14px"},"Darja input → parsed intent"),h("pre",{},(x.darja_transcript||"-")+"\n"+JSON.stringify(x.parsed_intent_json,null,2)),
+    h("h2",{style:"margin-top:14px"},"Outcome"),h("p",{},x.final_recommendation))}
+$("#exref").onclick=loadTrace;
+const EP=["nodes","solar-telemetry","solar-analyses","anomalies","agent-executions","zk-receipts","cooperatives"];
+async function health(){if(!Auth.token)return;const rows=[];
+  for(const e of EP){const r=await api(`/api/v1/${e}/`);rows.push(h("tr",{},h("td",{class:"mono"},"/api/v1/"+e+"/"),h("td",{},h("span",{class:"chip "+(r.ok?"ok":r.status===403?"warn":"bad")},r.ok?"200":r.status===403?"403 (role)":r.status+"")),h("td",{class:"mute"},r.ms+" ms")))}
+  const g=await fetch("/graphql/",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+Auth.token},body:JSON.stringify({query:"{__typename}"})});
+  rows.push(h("tr",{},h("td",{class:"mono"},"/graphql/"),h("td",{},h("span",{class:"chip "+(g.ok?"ok":"bad")},g.status+"")),h("td",{})));$("#health").replaceChildren(...rows)}
+$("#chk").onclick=health;
+async function run(extra={}){const b={node_code:$("#node").value,darja_input:$("#msg").value,...extra};
+  if(!("claimed_green_kwh"in b)&&$("#claim").value)b.claimed_green_kwh=+$("#claim").value;
+  const t=$("#tid").value||extra.thread_id;if(t)b.thread_id=t;
+  const r=await api("/api/v1/darja-intent/",{method:"POST",body:JSON.stringify(b)});last=b;
+  $("#rs").textContent=r.status+" · "+r.ms+" ms";$("#rs").className="chip "+(r.ok?"ok":"bad");$("#out").textContent=JSON.stringify(r.body,null,2);
+  if(r.body?.thread_id)$("#tid").value="";return r}
+$("#run").onclick=()=>run();$("#over").onclick=()=>run({claimed_green_kwh:9999});
+$("#dup").onclick=async()=>{const t="demo-"+Date.now();await run({thread_id:t});await run({thread_id:t})};
+function connect(){es?.close();if(!Auth.token)return;
+  es=live(["anomaly","solar_analysis","agent_execution","zk_receipt"],(k,d)=>{if(k==="anomaly")loadMap();if(k==="agent_execution")loadTrace();const L=$("#log");L.prepend(h("div",{class:k},h("b",{},k+" "),new Date().toLocaleTimeString()+" ",h("span",{class:"mono"},JSON.stringify(d).slice(0,220))))},+$("#rep").value,
+    on=>{$("#dot").classList.toggle("live",on);$("#liveTxt").textContent=on?"stream live":"reconnecting"})}
+$("#con").onclick=connect;$("#clr").onclick=()=>$("#log").replaceChildren();
+$("#rcp").onclick=async()=>{const r=await api("/api/v1/zk-receipts/");
+  $("#rc").replaceChildren(...list(r.body).slice(0,10).map(x=>h("tr",{},h("td",{},x.block_number),h("td",{},x.network_name),h("td",{},h("span",{class:"chip "+(x.is_verified_on_chain?"ok":"warn")},x.is_verified_on_chain?"verified":"simulated")),h("td",{class:"mono"},x.tx_hash),h("td",{class:"mono"},x.zk_commitment_hash),h("td",{},verifyBtn(x)))))};
+function verifyBtn(x){const out=h("span",{}),b=h("button",{onclick:async()=>{b.disabled=true;const r=await api(`/api/v1/zk-receipts/${x.id}/verify/`,{method:"POST"});b.disabled=false;
+  out.replaceChildren(r.ok?h("span",{class:"chip "+(r.body.valid?"ok":"bad")},(r.body.valid?"valid":"INVALID")+" · "+r.body.checked_on):h("span",{class:"chip warn"},r.status===403?"auditor only":r.status+""))}},"Verify");return h("span",{},b," ",out)}
+</script></body></html>

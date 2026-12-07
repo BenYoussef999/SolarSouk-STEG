@@ -115,3 +115,33 @@ def test_too_few_readings_is_rejected():
 ])
 def test_routing_after_policy_gate(state, expected):
     assert route_after_gate(state) == expected
+
+
+def test_agent_replies_in_darja_on_every_outcome():
+    ok, _ = run("t-darja-ok", darja_input="nheb nbi3 el courant el khadhra")
+    assert "Barka 3lik ya khouya" in ok["final_reply_darja"] and ok["zk_receipt"]["tx_hash"][:12] in ok["final_reply_darja"]
+    assert "Tozeur" in ok["final_reply_darja"]
+
+    arabic, _ = run("t-darja-ar", darja_input="نحب نبيع الكهرباء في توزر")
+    assert "بركة عليك" in arabic["final_reply_darja"]  # answers in the script the user wrote in
+
+    alert, _ = run("t-darja-alert", readings=noon_readings(voltage_v=246.0))
+    assert alert["final_reply_darja"].startswith("Tanbih!") and "voltage" in alert["final_reply_darja"]
+    assert "zk_receipt" not in alert
+
+    rows = noon_readings()
+    for r in rows:
+        r["generation_kwh"], r["irradiance_wm2"] = 0.0, 0.0
+    night, _ = run("t-darja-night", readings=rows)
+    assert "ma tawallad" in night["final_reply_darja"]
+
+
+def test_graph_path_replays_the_self_correction_loop():
+    base, _ = run("t-path-base")
+    path = [t[len("node::"):] for t in base["skills_trace"] if t.startswith("node::")]
+    assert path == ["intake", "anomaly_check", "forecast", "mcp_policy", "pump_optimizer",
+                    "policy_gate", "zk_prover", "settlement"]
+    out, _ = run("t-path-loop", claimed_green_kwh=base["generated_kwh"] * 1.3)
+    path = [t[len("node::"):] for t in out["skills_trace"] if t.startswith("node::")]
+    assert path.count("replan") == 2 and path.count("policy_gate") == 3
+    assert path[-2:] == ["zk_prover", "settlement"]
