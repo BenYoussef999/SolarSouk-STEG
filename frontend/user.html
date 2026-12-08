@@ -1,10 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SolarSouk-STEG</title><link rel="stylesheet" href="/ui/app.css"></head><body><div class="wrap">
-<header><div class="brand"><div class="sun"></div><div>SolarSouk-STEG<small>Verified green energy for Tunisian farms</small></div></div>
+<title>SolarSouk-STEG</title><script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script><link rel="stylesheet" href="/ui/app.css"></head><body><div class="wrap">
+<header><div class="brand"><div>SolarSouk-STEG<small>Verified green energy for Tunisian farms</small></div></div>
 <div class="row" style="flex:0"><span id="liveTag" class="mute hide"><i class="dot" id="dot"></i><span id="liveTxt">offline</span></span><span id="who" class="mute"></span><button id="out" class="hide">Sign out</button></div></header>
 
 <section id="login" class="card" style="max-width:420px;margin:8vh auto">
-<h2>Sign in</h2><label for="u">Username</label><input id="u" value="farmer_tozeur" autocomplete="username">
+<h2>Welcome back, please sign in</h2><label for="u">Username</label><input id="u" value="farmer_tozeur" autocomplete="username">
 <label for="p">Password</label><input id="p" type="password" autocomplete="current-password">
 <p id="err" class="chip bad hide"></p><div style="margin-top:14px"><button class="p" id="go" style="width:100%">Sign in</button></div>
 <p class="mute" style="font-size:12px">Demo accounts: farmer_tozeur, auditor_tozeur, admin_demo</p></section>
@@ -17,14 +17,14 @@
 <div class="card kpi"><b id="k3">-</b><span>Grid voltage (V)</span></div>
 <div class="card kpi"><b id="k4">-</b><span>Feeder load (%)</span></div></div>
 <div class="grid g2">
-<div class="card"><h2>Generation, last 12 hours</h2><svg class="ch" id="ch"></svg><p id="nodata" class="mute hide">No readings yet. Start the simulator to feed this node.</p></div>
-<div class="card"><h2>Ask the agent</h2>
-<label for="msg" style="margin-top:0">Your request (Darja, French or English)</label>
+<div class="card"><h2>Energy produced in the last 12 hours</h2><svg class="ch" id="ch"></svg><p id="nodata" class="mute hide">No readings yet. Start the simulator to feed this node.</p></div>
+<div class="card"><h2>Sell my green energy</h2>
+<label for="msg" style="margin-top:0">Tell the assistant what you need (Darja, French or English)</label>
 <textarea id="msg">Ya khouya nheb nbi3 el courant el khadhra mte3i</textarea>
-<div class="row"><div><label for="claim">Green kWh to sell (optional)</label><input id="claim" type="number" min="0" step="0.1" placeholder="default: all verified"></div>
-<button class="p" id="ask" style="align-self:end">Run agent</button></div></div></div>
+<div class="row"><div><label for="claim">Green kWh to sell (leave empty to use all verified energy)</label><input id="claim" type="number" min="0" step="0.1" placeholder="e.g. 12.5"></div>
+<button class="p" id="ask" style="align-self:end">Send request</button></div></div></div>
 <div id="res" class="card hide" style="margin-top:16px"></div>
-<div id="runsCard" class="card hide" style="margin-top:16px"><h2>Recent agent runs</h2><table><thead><tr><th>When</th><th>Thread</th><th>Outcome</th><th>Confidence</th></tr></thead><tbody id="runs"></tbody></table></div>
+<div id="runsCard" class="card hide" style="margin-top:16px"><h2>My recent requests</h2><table><thead><tr><th>When</th><th>Reference</th><th>Result</th><th>Confidence</th></tr></thead><tbody id="runs"></tbody></table></div>
 </main></div>
 <script src="/ui/core.js"></script><script>
 const FIELDS=["generation_kwh","voltage_v","feeder_load_pct"];let es;
@@ -43,20 +43,20 @@ async function loadNode(){const code=$("#node").value;if(!code)return;
   const g=rows.map(x=>x.generation_kwh),last=rows.at(-1)||{};
   $("#k1").textContent=rows.length?g.reduce((a,b)=>a+b,0).toFixed(1):"-";$("#k2").textContent=rows.length?Math.max(...g).toFixed(2):"-";
   $("#k3").textContent=last.voltage_v?.toFixed?.(0)??"-";$("#k4").textContent=last.feeder_load_pct?.toFixed?.(0)??"-"}
-$("#ask").onclick=async()=>{const b=$("#ask");b.disabled=true;b.textContent="Agent is working...";
+$("#ask").onclick=async()=>{const b=$("#ask");b.disabled=true;b.textContent="Working on it...";
   const body={node_code:$("#node").value,darja_input:$("#msg").value};if($("#claim").value)body.claimed_green_kwh=+$("#claim").value;
-  const r=await api("/api/v1/darja-intent/",{method:"POST",body:JSON.stringify(body)});b.disabled=false;b.textContent="Run agent";showResult(r);loadRuns()};
+  const r=await api("/api/v1/darja-intent/",{method:"POST",body:JSON.stringify(body)});b.disabled=false;b.textContent="Send request";showResult(r);loadRuns()};
 function showResult(r){const box=$("#res");box.classList.remove("hide");
-  if(!r.ok){box.replaceChildren(h("h2",{},"Request failed"),h("p",{class:"chip bad"},r.status+""),h("p",{},r.body?.detail||JSON.stringify(r.body)));return}
-  const d=r.body,rc=d.zk_receipt,st=rc?["Settled on-chain","ok"]:d.auditor_alert?["Sent to auditor","warn"]:["Nothing settled","bad"];
-  box.replaceChildren(h("h2",{},"Agent result"),
-    h("div",{class:"row"},h("span",{class:"chip "+st[1]},st[0]),d.retries?h("span",{class:"chip warn"},`${d.retries} self-correction${d.retries>1?"s":""}`):"",d.anomaly?.is_anomaly?h("span",{class:"chip bad"},"Anomaly: "+d.anomaly.anomaly_type):h("span",{class:"chip ok"},"Grid healthy")),
+  if(!r.ok){box.replaceChildren(h("h2",{},"Something went wrong"),h("p",{class:"chip bad"},r.status+""),h("p",{},r.body?.detail||JSON.stringify(r.body)));return}
+  const d=r.body,rc=d.zk_receipt,st=rc?["Sold and recorded","ok"]:d.auditor_alert?["Sent to an auditor for review","warn"]:["Not completed","bad"];
+  box.replaceChildren(h("h2",{},"Result"),
+    h("div",{class:"row"},h("span",{class:"chip "+st[1]},st[0]),d.retries?h("span",{class:"chip warn"},`${d.retries} self-correction${d.retries>1?"s":""}`):"",d.anomaly?.is_anomaly?h("span",{class:"chip bad"},"Anomaly: "+d.anomaly.anomaly_type):h("span",{class:"chip ok"},"Grid is healthy")),
     h("p",{},d.final_explanation),
     d.final_reply_darja?h("p",{class:"chip ok",dir:"auto",style:"white-space:normal;display:block;line-height:1.5"},d.final_reply_darja):"",
     h("div",{class:"grid g4"},kv("Generated",d.generated_kwh!=null?d.generated_kwh.toFixed(1)+" kWh":"-"),kv("Claimed",d.claimed_green_kwh!=null?d.claimed_green_kwh.toFixed(1)+" kWh":"-"),
       kv("Pump windows",(d.pump_schedule?.recommended_pump_windows||[]).join(", ")||"-"),kv("Solar coverage",d.pump_schedule?.solar_coverage_pct!=null?d.pump_schedule.solar_coverage_pct+"%":"-")),
     rc?h("div",{style:"margin-top:14px"},h("div",{class:"mute"},`Receipt · ${rc.network}${rc.simulated?" · SIMULATED":""} · block ${rc.block_number}`),
-      h("div",{class:"mono"},rc.tx_hash),h("button",{onclick:()=>copy(rc.tx_hash),style:"margin-top:8px"},"Copy transaction hash")):"")}
+      h("div",{class:"mono"},rc.tx_hash),h("button",{onclick:()=>copy(rc.tx_hash),style:"margin-top:8px"},"Copy proof of sale")):"")}
 const kv=(a,b)=>h("div",{class:"kpi"},h("b",{style:"font-size:18px"},b),h("span",{},a));
 async function loadRuns(){const r=await api("/api/v1/agent-executions/");if(!r.ok)return;$("#runsCard").classList.remove("hide");
   $("#runs").replaceChildren(...list(r.body).slice(0,8).map(x=>h("tr",{},h("td",{},new Date(x.created_at).toLocaleString()),h("td",{class:"mono"},x.thread_id),h("td",{},x.zk_receipt?"Settled":"No settlement"),h("td",{},Math.round(x.confidence_score*100)+"%"))))}

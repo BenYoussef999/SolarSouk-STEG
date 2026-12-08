@@ -23,5 +23,17 @@ function lineChart(svg,vals){const W=600,H=150,P=8;if(!vals.length){svg.replaceC
   const mx=Math.max(...vals,1),x=i=>P+i*(W-2*P)/Math.max(vals.length-1,1),y=v=>H-P-v/mx*(H-2*P);
   const d=vals.map((v,i)=>`${i?"L":"M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.setAttribute("preserveAspectRatio","none");
-  svg.innerHTML=`<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0a020" stop-opacity=".35"/><stop offset="1" stop-color="#f0a020" stop-opacity="0"/></linearGradient></defs><path class="a" d="${d}L${x(vals.length-1)},${H}L${x(0)},${H}Z"/><path class="l" d="${d}"/>`}
+  svg.innerHTML=`<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e7c86" stop-opacity=".35"/><stop offset="1" stop-color="#0e7c86" stop-opacity="0"/></linearGradient></defs><path class="a" d="${d}L${x(vals.length-1)},${H}L${x(0)},${H}Z"/><path class="l" d="${d}"/>`}
 const copy=(t)=>navigator.clipboard?.writeText(t).then(()=>toast("Copied"));
+
+/* Light/dark switch: light by default, choice remembered in this browser. */
+(function(){const KEY="theme",root=document.documentElement;
+  const get=()=>{try{return localStorage.getItem(KEY)}catch{return null}};
+  const apply=t=>{t==="dark"?root.setAttribute("data-theme","dark"):root.removeAttribute("data-theme")};
+  apply(get());
+  const btn=h("button",{class:"theme-toggle",type:"button"});
+  const label=()=>{const d=root.getAttribute("data-theme")==="dark";btn.textContent=d?"Light mode":"Dark mode";btn.setAttribute("aria-label",d?"Switch to light mode":"Switch to dark mode")};
+  btn.onclick=()=>{const next=root.getAttribute("data-theme")==="dark"?"light":"dark";apply(next);try{localStorage.setItem(KEY,next)}catch{}label()};
+  label();
+  const host=document.querySelector("header .row")||document.querySelector("header");if(host)host.append(btn);
+})();
